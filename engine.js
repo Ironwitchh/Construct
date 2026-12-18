@@ -54,17 +54,68 @@ function internalWalls(rooms, W, L) {
   return Math.max(0, (per - 2 * (W + L)) / 2);
 }
 
+/** Which building edges a room touches. */
+function roomExterior(r, W, L, e = 0.05) {
+  const out = [];
+  if (r.y < e) out.push("front"); if (r.y + r.d > L - e) out.push("back");
+  if (r.x < e) out.push("left"); if (r.x + r.w > W - e) out.push("right");
+  return out;
+}
+
+/**
+ * Default doors & windows for a floor. An opening sits on a wall:
+ *   dir "h" = wall runs along x (centre at x, wall line at y); dir "v" = wall runs along y.
+ *   w = width, h = height, sill = height above floor (m). Doors may have flip (swing side).
+ */
+function autoOpenings(rooms, W, L, level = 1) {
+  const ops = [];
+  rooms.forEach(r => {
+    const t = r.type || r.name;
+    if (t === "Stairs") return;
+    roomExterior(r, W, L).forEach(edge => {
+      const horiz = edge === "front" || edge === "back", len = horiz ? r.w : r.d;
+      if (len < 1.2) return;
+      const at = horiz ? { dir: "h", x: r.x + r.w / 2, y: edge === "front" ? 0 : L } : { dir: "v", y: r.y + r.d / 2, x: edge === "left" ? 0 : W };
+      if (edge === "front" && t === "Living" && level === 1) {
+        ops.push({ kind: "door", main: true, ...at, x: r.x + Math.min(r.w / 2, 1.2), w: 1.0, h: 2.2, sill: 0 });
+        if (r.w > 3) ops.push({ kind: "window", ...at, x: r.x + r.w - Math.min(1.4, r.w / 4), w: Math.min(1.5, r.w / 3), h: 1.2, sill: 0.9 });
+        return;
+      }
+      const bath = t === "Bathroom";
+      ops.push({ kind: "window", ...at, w: Math.min(bath ? 0.6 : 1.5, len * 0.5), h: bath ? 0.5 : 1.2, sill: bath ? 1.6 : 0.9 });
+    });
+    // interior door on the edge facing the floor centre
+    const ext = roomExterior(r, W, L), cands = ["front", "back", "left", "right"].filter(e => !ext.includes(e));
+    if (!cands.length) return;
+    const c = { x: W / 2, y: L / 2 }, rc = { x: r.x + r.w / 2, y: r.y + r.d / 2 };
+    const score = e => ({ front: rc.y - c.y, back: c.y - rc.y, left: rc.x - c.x, right: c.x - rc.x }[e]);
+    const edge = cands.sort((a, b) => score(b) - score(a))[0];
+    const horiz = edge === "front" || edge === "back", len = horiz ? r.w : r.d;
+    if (len < 1) return;
+    const w = Math.min(0.8, len * 0.6);
+    ops.push(horiz
+      ? { kind: "door", dir: "h", x: r.x + Math.min(0.9, r.w / 2), y: edge === "front" ? r.y : r.y + r.d, w, h: 2.1, sill: 0, flip: edge === "back" }
+      : { kind: "door", dir: "v", y: r.y + Math.min(0.9, r.d / 2), x: edge === "left" ? r.x : r.x + r.w, w, h: 2.1, sill: 0, flip: edge === "right" });
+  });
+  return ops.map(o => ({ ...o, x: Math.round(o.x * 100) / 100, y: Math.round(o.y * 100) / 100, w: Math.round(o.w * 100) / 100 }));
+}
+
 /** Generated plan, or the user's edited layout (p.layouts[i]) when present. */
 function plan(p) {
   const gen = roomProgram(p).map((rooms, i) => ({ level: i + 1, ...layoutFloor(rooms, p.width, p.length) }));
   gen.forEach(r => r.rooms.forEach(x => x.type = x.name));
-  if (!p.layouts) return gen;
-  return gen.map((f, i) => {
+  const floors = !p.layouts ? gen : gen.map((f, i) => {
     const custom = p.layouts[i];
     if (!custom || !custom.length) return f;
     const rooms = custom.map(r => ({ ...r }));
     return { level: f.level, rooms, internalWalls: internalWalls(rooms, p.width, p.length), custom: true };
   });
+  floors.forEach((f, i) => {
+    const own = p.openings && p.openings[i];
+    f.openings = own && own.length ? own.map(o => ({ ...o })) : autoOpenings(f.rooms, p.width, p.length, f.level);
+    f.customOpenings = !!(own && own.length);
+  });
+  return floors;
 }
 
 /** Bill of quantities with prices → RAB. */
@@ -74,10 +125,11 @@ function estimate(p, set, overrides = {}) {
   const A1 = W * L, A = A1 * F, P = 2 * (W + L);
   const roomsAll = fl.flatMap(f => f.rooms);
   const ty = r => r.type || r.name;
-  const doors = roomsAll.filter(r => ty(r) !== "Stairs").length + 1;
-  const windows = roomsAll.filter(r => !["Stairs", "Bathroom", "Laundry"].includes(ty(r))).length + F;
+  const ops = fl.flatMap(f => f.openings);
+  const doors = ops.filter(o => o.kind === "door").length;
+  const windows = ops.filter(o => o.kind === "window").length;
   const baths = roomsAll.filter(r => ty(r) === "Bathroom").length;
-  const openings = doors * 0.9 * 2.1 + windows * 1.5;
+  const openings = ops.reduce((s, o) => s + o.w * o.h, 0);
   const fLen = P + fl[0].internalWalls;
   const wallLen = fl.reduce((s, f) => s + P + f.internalWalls, 0);
   const cols = Math.ceil(P / 3.5) + Math.ceil(fl[0].internalWalls / 3.5 / 2);
@@ -281,4 +333,4 @@ function toXER(sch, proj, pct = {}, currency = "IDR") {
   ].join("");
 }
 
-if (typeof module !== "undefined") module.exports = { ROOM_SIZES, internalWalls, plan, estimate, schedule, sCurve, plannedAt, actualPct, kpis, roomProgram, toMSPDI, toXER, links };
+if (typeof module !== "undefined") module.exports = { autoOpenings, roomExterior, ROOM_SIZES, internalWalls, plan, estimate, schedule, sCurve, plannedAt, actualPct, kpis, roomProgram, toMSPDI, toXER, links };

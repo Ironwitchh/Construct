@@ -67,16 +67,16 @@
         <span class="noprint" id="floorTabs"></span></div>
       <div class="ed noprint" id="edBar"></div>
       <div id="planHost"><svg id="planSvg" style="width:100%;max-width:760px;touch-action:none;border-radius:10px"></svg></div>
-      <p class="hint noprint">Drag a room to move it · drag the yellow corners to resize · snaps to 10 cm. Click empty space to deselect.</p>
+      <p class="hint noprint">Drag a room to move it · drag the yellow corners to resize · drag a door/window along any wall (it snaps to the nearest wall) · snaps to 10 cm. Click empty space to deselect.</p>
     </div>
     <div class="card">
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
-        <h3 style="margin:0">🏠 Front elevation</h3>
+        <h3 style="margin:0">🏠 Elevations</h3>
         <span class="noprint" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
           <label style="margin:0">Roof pitch <b id="pitchV"></b>° <input type="range" id="pitch" min="10" max="45" style="width:120px;vertical-align:middle"></label>
           <label style="margin:0">Overhang <b id="ovV"></b> m <input type="range" id="overhang" min="0" max="1.5" step="0.1" style="width:110px;vertical-align:middle"></label>
-          <button onclick="dlSVG('elev','elevation')">⬇ SVG</button></span></div>
-      <div id="elev"></div></div>
+          <button onclick="dlElev()">⬇ SVG (all 4)</button></span></div>
+      <div id="elev" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:12px"></div></div>
   </section>
 
   <section id="rab">
@@ -117,7 +117,7 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const DEF = {name:'My House', country:'ID', width:6, length:10, floors:1, floorHeight:3.5, bedrooms:2, bathrooms:1,
   roof:'gable', quality:'standard', start:new Date().toISOString().slice(0,10), overrides:{}, pct:{}, snaps:[],
-  layouts:[], pitch:30, overhang:0.6};
+  layouts:[], openings:[], pitch:30, overhang:0.6};
 let S = {...DEF};
 try{ S = {...DEF, ...JSON.parse(localStorage.construct || '{}')}; }catch{}
 const save = () => { try{ localStorage.construct = JSON.stringify(S); }catch{} };
@@ -138,7 +138,7 @@ document.querySelectorAll('[data-k]').forEach(el => {
   el.oninput = () => { const k = el.dataset.k; S[k] = el.type === 'number' || k === 'floors' ? +el.value : el.value;
     if(k === 'country') S.overrides = {};
     if(['width','length','floors','bedrooms','bathrooms'].includes(k) && S.layouts.some(l => l && l.length)){
-      if(confirm('Regenerate the floor plans for the new size/rooms? (Cancel keeps your edited plans)')) S.layouts = [];
+      if(confirm('Regenerate the floor plans for the new size/rooms? (Cancel keeps your edited plans)')){ S.layouts = []; S.openings = []; }
     }
     save(); render(); };
 });
@@ -157,7 +157,7 @@ const dstr = d => d.toLocaleDateString(set.locale, {day:'numeric', month:'short'
 function render(){
   set = PRICE_SETS[S.country] || PRICE_SETS.ID;
   const p = {...S, bedrooms:Math.max(1, S.bedrooms|0), bathrooms:Math.max(1, S.bathrooms|0), width:Math.max(3, +S.width||3), length:Math.max(4, +S.length||4)};
-  p.layouts = S.layouts; p.pitch = S.pitch; p.overhang = S.overhang; curPv = p;
+  p.layouts = S.layouts; p.openings = S.openings; p.pitch = S.pitch; p.overhang = S.overhang; curPv = p;
   est = estimate(p, set, S.overrides); sch = schedule(est); curve = sCurve(sch);
   $('summary').innerHTML = [['Floor area', num(est.area,1)+' m²', `${p.width} × ${p.length} m × ${est.floors.length} floor(s)`],
     ['Estimated budget', money(est.total), money(est.perM2)+' / m²'], ['Duration', Math.ceil(sch.days/7)+' weeks', `${sch.days} days`],
@@ -170,24 +170,42 @@ const kpi = ([l,v,s,c]) => `<div class="kpi"><div class="hint">${l}</div><div cl
 let edFloor = 0, edSel = null, planInfo = null, editorBound = false;
 function renderDesign(p){
   edFloor = Math.min(edFloor, est.floors.length - 1);
-  $('floorTabs').innerHTML = est.floors.map((f,i) => `<button class="${i === edFloor ? 'p' : ''}" onclick="edFloor=${i};edSel=null;render()">Floor ${f.level}${f.custom ? ' ✎' : ''}</button>`).join(' ') +
-    ` <button onclick="resetFloor()">↺ Reset floor</button> <button onclick="dlSVG('planSvg','floor-'+(edFloor+1)+'-plan')">⬇ SVG</button>`;
+  $('floorTabs').innerHTML = est.floors.map((f,i) => `<button class="${i === edFloor ? 'p' : ''}" onclick="edFloor=${i};edSel=null;edOpen=null;render()">Floor ${f.level}${f.custom ? ' ✎' : ''}</button>`).join(' ') +
+    ` <button onclick="resetFloor()">↺ Reset rooms</button> <button onclick="resetOpenings()">↺ Reset doors/windows</button> <button onclick="dlSVG('planSvg','floor-'+(edFloor+1)+'-plan')">⬇ SVG</button>`;
   drawPlan(p);
   $('pitch').value = S.pitch; $('pitchV').textContent = S.pitch; $('overhang').value = S.overhang; $('ovV').textContent = S.overhang;
   $('pitch').parentElement.style.display = p.roof === 'flat' ? 'none' : '';
-  $('elev').innerHTML = elevationSVG(est.floors, p, {project:S.name, uid:'el'});
+  $('elev').innerHTML = ['front','back','left','right'].map(sd => `<div data-side="${sd}">${elevationSVG(est.floors, p, sd, {project:S.name, uid:'el' + sd})}</div>`).join('');
 }
 function floorRooms(){
   // Work on a copy of the current floor's rooms; becomes a custom layout on first edit.
   if(!S.layouts[edFloor] || !S.layouts[edFloor].length) S.layouts[edFloor] = est.floors[edFloor].rooms.map(r => ({name:r.name, type:r.type || r.name, x:+r.x.toFixed(2), y:+r.y.toFixed(2), w:+r.w.toFixed(2), d:+r.d.toFixed(2)}));
   return S.layouts[edFloor];
 }
+let edOpen = null;
+function floorOpenings(){
+  if(!S.openings[edFloor] || !S.openings[edFloor].length) S.openings[edFloor] = est.floors[edFloor].openings.map(o => ({...o}));
+  return S.openings[edFloor];
+}
 function drawPlan(p){
-  const floor = est.floors[edFloor], info = planSVG(floor, p, {sel:edSel, editable:true, uid:'pl', project:S.name});
+  const floor = est.floors[edFloor], info = planSVG(floor, p, {sel:edOpen == null ? edSel : null, selOpen:edOpen, editable:true, uid:'pl', project:S.name});
   const svg = $('planSvg'); svg.setAttribute('viewBox', `0 0 ${info.vw} ${info.vh}`); svg.innerHTML = info.inner; planInfo = info;
   if(!editorBound){ bindEditor(); editorBound = true; }
   const chk = layoutCheck(floor.rooms, p.width, p.length), r = edSel != null ? floor.rooms[edSel] : null;
-  $('edBar').innerHTML = `<button class="p" onclick="addRoom()">＋ Add room</button>` + (r ? `
+  const o = edOpen != null ? floor.openings[edOpen] : null;
+  if(o){
+    $('edBar').innerHTML = `<button class="p" onclick="addOpening('door')">＋ Door</button><button class="p" onclick="addOpening('window')">＋ Window</button>
+      <div><label>Type</label><select id="ok"><option value="door" ${o.kind === 'door' ? 'selected' : ''}>Door</option><option value="window" ${o.kind === 'window' ? 'selected' : ''}>Window</option></select></div>
+      ${[['w','Width (m)'],['h','Height (m)'],['sill','Sill height (m)']].map(([k,l]) => `<div><label>${l}</label><input class="w" type="number" step="0.05" min="0" data-of="${k}" value="${(+o[k]).toFixed(2)}"></div>`).join('')}
+      ${o.kind === 'door' && !o.main ? '<button onclick="flipDoor()">⇅ Flip swing</button>' : ''}
+      <button onclick="dupOpening()">⧉ Duplicate</button><button onclick="delOpening()" style="color:#ff8a8a">🗑 Delete</button>
+      <span class="hint" style="margin-left:auto">${o.main ? 'Main entrance · ' : ''}drag along a wall to move</span>`;
+    $('ok').onchange = e => { const x = floorOpenings()[edOpen]; x.kind = e.target.value;
+      Object.assign(x, x.kind === 'door' ? {h:2.1, sill:0} : {h:1.2, sill:0.9}); commit(); };
+    document.querySelectorAll('#edBar [data-of]').forEach(el => el.onchange = () => { floorOpenings()[edOpen][el.dataset.of] = Math.max(0, +(+el.value).toFixed(2)); commit(); });
+    return;
+  }
+  $('edBar').innerHTML = `<button class="p" onclick="addRoom()">＋ Add room</button><button onclick="addOpening('door')">＋ Door</button><button onclick="addOpening('window')">＋ Window</button>` + (r ? `
     <div><label>Name</label><input id="rn" value="${esc(r.name)}" style="width:150px"></div>
     <div><label>Type (for costs)</label><select id="rt">${ROOM_TYPES.map(t => `<option ${t === (r.type || r.name) ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
     ${['x','y','w','d'].map(k => `<div><label>${{x:'X (m)',y:'Y from front (m)',w:'Width (m)',d:'Depth (m)'}[k]}</label><input class="w" type="number" step="0.1" min="0" data-f="${k}" value="${(+r[k]).toFixed(2)}"></div>`).join('')}
@@ -212,8 +230,14 @@ function bindEditor(){
   const snap = v => Math.round(v * 10) / 10, rr = v => Math.round(v * 100) / 100;
   let drag = null;
   svg.addEventListener('pointerdown', e => {
+    const op = e.target.closest('.opening');
+    if(op){
+      edOpen = +op.dataset.o; edSel = null; floorOpenings();
+      drag = {open:edOpen}; svg.setPointerCapture(e.pointerId); e.preventDefault(); refresh(); return;
+    }
     const h = e.target.closest('.handle'), rm = e.target.closest('.room');
-    if(!h && !rm){ if(edSel != null){ edSel = null; drawPlan(curP()); } return; }
+    edOpen = null;
+    if(!h && !rm){ if(edSel != null){ edSel = null; } drawPlan(curP()); return; }
     const rooms = floorRooms(), i = h ? edSel : +rm.dataset.i;
     if(i !== edSel){ edSel = i; }
     drag = {i, h:h && h.dataset.h, s:pt(e), o:{...rooms[i]}};
@@ -221,6 +245,7 @@ function bindEditor(){
   });
   svg.addEventListener('pointermove', e => {
     if(!drag) return;
+    if(drag.open != null){ moveOpening(drag.open, pt(e)); refresh(); return; }
     const p = curP(), q = pt(e), dx = q.x - drag.s.x, dy = q.y - drag.s.y, o = drag.o, r = floorRooms()[drag.i], W = p.width, L = p.length;
     if(!drag.h){ r.x = rr(Math.min(Math.max(0, snap(o.x + dx)), W - o.w)); r.y = rr(Math.min(Math.max(0, snap(o.y + dy)), L - o.d)); }
     else {
@@ -238,10 +263,45 @@ function bindEditor(){
 }
 let curPv = null; const curP = () => curPv;
 function refresh(){ // fast redraw of the plan only, while dragging
-  est.floors[edFloor] = {...est.floors[edFloor], rooms:S.layouts[edFloor] || est.floors[edFloor].rooms};
+  est.floors[edFloor] = {...est.floors[edFloor], rooms:S.layouts[edFloor] || est.floors[edFloor].rooms,
+    openings:(S.openings[edFloor] && S.openings[edFloor].length) ? S.openings[edFloor] : est.floors[edFloor].openings};
   drawPlan(curP());
 }
 function commit(){ save(); render(); }
+// --- doors & windows ---
+function wallSegments(){
+  // exterior walls + every room edge: [{dir:'h', y, a, b} | {dir:'v', x, a, b}]
+  const p = curP(), W = p.width, L = p.length, segs = [{dir:'h',y:0,a:0,b:W},{dir:'h',y:L,a:0,b:W},{dir:'v',x:0,a:0,b:L},{dir:'v',x:W,a:0,b:L}];
+  est.floors[edFloor].rooms.forEach(r => segs.push({dir:'h',y:r.y,a:r.x,b:r.x+r.w},{dir:'h',y:r.y+r.d,a:r.x,b:r.x+r.w},{dir:'v',x:r.x,a:r.y,b:r.y+r.d},{dir:'v',x:r.x+r.w,a:r.y,b:r.y+r.d}));
+  return segs;
+}
+function moveOpening(i, q){
+  const o = floorOpenings()[i]; let best = null, bd = 1e9;
+  for(const s of wallSegments()){
+    if(s.b - s.a < o.w) continue;
+    const along = s.dir === 'h' ? q.x : q.y, c = Math.min(Math.max(along, s.a + o.w/2), s.b - o.w/2);
+    const d = s.dir === 'h' ? Math.hypot(q.x - c, q.y - s.y) : Math.hypot(q.y - c, q.x - s.x);
+    if(d < bd){ bd = d; best = {s, c}; }
+  }
+  if(!best) return;
+  const c = Math.round(best.c * 10) / 10;
+  if(best.s.dir === 'h') Object.assign(o, {dir:'h', x:c, y:+best.s.y.toFixed(2)});
+  else Object.assign(o, {dir:'v', y:c, x:+best.s.x.toFixed(2)});
+}
+function addOpening(kind){
+  const p = curP(), ops = floorOpenings();
+  ops.push(kind === 'door' ? {kind, dir:'h', x:+(p.width/2).toFixed(2), y:+(p.length/2).toFixed(2), w:0.8, h:2.1, sill:0}
+                           : {kind, dir:'h', x:+(p.width/2).toFixed(2), y:0, w:1.2, h:1.2, sill:0.9});
+  edOpen = ops.length - 1; edSel = null;
+  moveOpening(edOpen, {x:ops[edOpen].x, y:ops[edOpen].y}); commit();
+}
+function dupOpening(){ const ops = floorOpenings(), o = ops[edOpen]; const n = {...o, main:false}; ops.push(n); edOpen = ops.length - 1;
+  moveOpening(edOpen, n.dir === 'h' ? {x:n.x + n.w + 0.3, y:n.y} : {x:n.x, y:n.y + n.w + 0.3}); commit(); }
+function delOpening(){ floorOpenings().splice(edOpen, 1); edOpen = null; commit(); }
+function flipDoor(){ const o = floorOpenings()[edOpen]; o.flip = !o.flip; commit(); }
+function resetOpenings(){ if(confirm('Reset doors & windows on this floor to the automatic layout?')){ S.openings[edFloor] = null; edOpen = null; commit(); } }
+function dlElev(){ ['front','back','left','right'].forEach(sd => { const el = document.querySelector(`#elev [data-side=${sd}] svg`), c = el.cloneNode(true);
+  c.setAttribute('xmlns','http://www.w3.org/2000/svg'); download(sd + '-elevation.svg', c.outerHTML, 'image/svg+xml'); }); }
 function addRoom(){
   const p = curP(), rooms = floorRooms();
   rooms.push({name:'New room', type:'Bedroom', x:0, y:0, w:Math.min(3, p.width), d:Math.min(3, p.length)}); edSel = rooms.length - 1; commit();

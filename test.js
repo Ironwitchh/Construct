@@ -55,3 +55,18 @@ console.log("All tests passed ✅");
   assert.equal(e2.rows.find(r => r.key === "bathroom_plumbing").qty, 2);
   console.log("Layout edits OK");
 }
+
+// Openings: auto-generated, editable, counted in the BoQ
+{
+  const p = { width: 8, length: 12, floors: 2, floorHeight: 3.5, bedrooms: 3, bathrooms: 2, roof: "gable", quality: "standard" };
+  const fl = E.plan(p);
+  const ops = fl[0].openings;
+  assert(ops.some(o => o.kind === "door" && o.main && o.y === 0), "front door on the street side");
+  for (const f of fl) for (const o of f.openings) assert(o.x >= 0 && o.x <= 8 && o.y >= 0 && o.y <= 12, "opening inside plot");
+  const est = E.estimate(p, PRICE_SETS.ID);
+  const nDoors = fl.flatMap(f => f.openings).filter(o => o.kind === "door").length;
+  assert.equal(est.rows.find(r => r.key === "door").qty, nDoors);
+  const custom = { ...p, openings: [[...ops, { kind: "window", dir: "v", x: 0, y: 6, w: 1.2, h: 1.2, sill: 0.9 }]] };
+  assert.equal(E.estimate(custom, PRICE_SETS.ID).rows.find(r => r.key === "window").qty, est.rows.find(r => r.key === "window").qty + 1);
+  console.log(`Openings OK: ${nDoors} doors, ${est.rows.find(r => r.key === "window").qty} windows`);
+}

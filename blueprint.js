@@ -43,7 +43,7 @@ function northArrow(x, y) {
 }
 
 /** Edges of a room that lie on the building envelope. */
-function exteriorEdges(r, W, L, e = 0.05) {
+function exteriorEdges(r, W, L, e = 0.05) { // (kept for plugins)
   const out = [];
   if (r.y < e) out.push("front"); if (r.y + r.d > L - e) out.push("back");
   if (r.x < e) out.push("left"); if (r.x + r.w > W - e) out.push("right");
@@ -70,53 +70,36 @@ function planSVG(floor, p, opts = {}) {
   });
   g += `<rect x="${X(0)}" y="${Y(L)}" width="${W * PX}" height="${L * PX}" fill="none" stroke="${BP.line}" stroke-width="${EXT_WALL * PX}"/>`;
 
-  // Windows (on exterior edges) and doors (on an interior edge facing the centre)
-  rooms.forEach(r => {
-    const t = r.type || r.name;
-    if (t === "Stairs") return;
-    exteriorEdges(r, W, L).forEach(edge => {
-      const len = edge === "front" || edge === "back" ? r.w : r.d;
-      if (len < 1.2) return;
-      const ww = Math.min(t === "Bathroom" ? 0.6 : 1.5, len * 0.5) * PX, th = EXT_WALL * PX;
-      let cx, cy, horiz = edge === "front" || edge === "back";
-      if (edge === "front") { cx = X(r.x + r.w / 2); cy = Y(0); }
-      if (edge === "back") { cx = X(r.x + r.w / 2); cy = Y(L); }
-      if (edge === "left") { cx = X(0); cy = Y(r.y + r.d / 2); }
-      if (edge === "right") { cx = X(W); cy = Y(r.y + r.d / 2); }
-      // front door instead of window on the living room front
-      if (edge === "front" && t === "Living") {
-        const dw = 1.0 * PX;
-        g += `<rect x="${cx - dw / 2}" y="${cy - th / 2 - 1}" width="${dw}" height="${th + 2}" fill="${BP.bg}"/>
-          <line x1="${cx - dw / 2}" y1="${cy}" x2="${cx - dw / 2}" y2="${cy - dw}" stroke="${BP.line}" stroke-width="1.5"/>
-          <path d="M${cx - dw / 2} ${cy - dw} A${dw} ${dw} 0 0 1 ${cx + dw / 2} ${cy}" fill="none" stroke="${BP.soft}" stroke-width=".9" stroke-dasharray="3 2"/>`;
-        return;
-      }
-      g += horiz
-        ? `<rect x="${cx - ww / 2}" y="${cy - th / 2 - 1}" width="${ww}" height="${th + 2}" fill="${BP.bg}"/>
-           ${[-th / 2, 0, th / 2].map(o => `<line x1="${cx - ww / 2}" y1="${cy + o}" x2="${cx + ww / 2}" y2="${cy + o}" stroke="${BP.line}" stroke-width="1"/>`).join("")}`
-        : `<rect x="${cx - th / 2 - 1}" y="${cy - ww / 2}" width="${th + 2}" height="${ww}" fill="${BP.bg}"/>
-           ${[-th / 2, 0, th / 2].map(o => `<line x1="${cx + o}" y1="${cy - ww / 2}" x2="${cx + o}" y2="${cy + ww / 2}" stroke="${BP.line}" stroke-width="1"/>`).join("")}`;
-    });
-    // interior door: on the edge closest to the plan centre that is not exterior
-    const ext = exteriorEdges(r, W, L), cands = ["front", "back", "left", "right"].filter(e => !ext.includes(e));
-    if (!cands.length) return;
-    const c = { x: W / 2, y: L / 2 }, rc = { x: r.x + r.w / 2, y: r.y + r.d / 2 };
-    const score = e => ({ front: rc.y - c.y, back: c.y - rc.y, left: rc.x - c.x, right: c.x - rc.x }[e]);
-    const edge = cands.sort((a, b) => score(b) - score(a))[0];
-    const horiz = edge === "front" || edge === "back", len = horiz ? r.w : r.d;
-    if (len < 1) return;
-    const dw = Math.min(0.8, len * 0.6) * PX, th = INT_WALL * PX;
-    if (horiz) {
-      const cx = X(r.x + Math.min(0.5 + 0.4, r.w / 2)), cy = Y(edge === "front" ? r.y : r.y + r.d), dir = edge === "front" ? -1 : 1;
-      g += `<rect x="${cx - dw / 2}" y="${cy - th / 2 - 1}" width="${dw}" height="${th + 2}" fill="${BP.bg}"/>
-        <line x1="${cx - dw / 2}" y1="${cy}" x2="${cx - dw / 2}" y2="${cy + dir * dw}" stroke="${BP.line}" stroke-width="1.3"/>
-        <path d="M${cx - dw / 2} ${cy + dir * dw} A${dw} ${dw} 0 0 ${dir > 0 ? 0 : 1} ${cx + dw / 2} ${cy}" fill="none" stroke="${BP.soft}" stroke-width=".8" stroke-dasharray="3 2"/>`;
+  // Doors & windows from floor.openings (auto-generated or user-edited)
+  (floor.openings || []).forEach((o, k) => {
+    const ext = o.dir === "h" ? (o.y < 0.05 || o.y > L - 0.05) : (o.x < 0.05 || o.x > W - 0.05);
+    const th = (ext ? EXT_WALL : INT_WALL) * PX, ow = o.w * PX, cx = X(o.x), cy = Y(o.y), sel = k === opts.selOpen;
+    const col = sel ? BP.accent : BP.line, h = o.dir === "h";
+    // gap in the wall
+    g += h ? `<rect x="${cx - ow / 2}" y="${cy - th / 2 - 1}" width="${ow}" height="${th + 2}" fill="${BP.bg}"/>`
+           : `<rect x="${cx - th / 2 - 1}" y="${cy - ow / 2}" width="${th + 2}" height="${ow}" fill="${BP.bg}"/>`;
+    if (o.kind === "window") {
+      g += [-th / 2, 0, th / 2].map(d => h
+        ? `<line x1="${cx - ow / 2}" y1="${cy + d}" x2="${cx + ow / 2}" y2="${cy + d}" stroke="${col}" stroke-width="1.1"/>`
+        : `<line x1="${cx + d}" y1="${cy - ow / 2}" x2="${cx + d}" y2="${cy + ow / 2}" stroke="${col}" stroke-width="1.1"/>`).join("");
     } else {
-      const cy = Y(r.y + Math.min(0.9, r.d / 2)), cx = X(edge === "left" ? r.x : r.x + r.w), dir = edge === "left" ? 1 : -1;
-      g += `<rect x="${cx - th / 2 - 1}" y="${cy - dw / 2}" width="${th + 2}" height="${dw}" fill="${BP.bg}"/>
-        <line x1="${cx}" y1="${cy + dw / 2}" x2="${cx + dir * dw}" y2="${cy + dw / 2}" stroke="${BP.line}" stroke-width="1.3"/>
-        <path d="M${cx + dir * dw} ${cy + dw / 2} A${dw} ${dw} 0 0 ${dir > 0 ? 0 : 1} ${cx} ${cy - dw / 2}" fill="none" stroke="${BP.soft}" stroke-width=".8" stroke-dasharray="3 2"/>`;
+      // door leaf + swing arc; flip changes which side it opens to
+      let sgn = o.flip ? 1 : -1;
+      if (o.main) sgn = -1; // main door swings inwards (into the house, i.e. up in the drawing)
+      if (h) {
+        const hx = cx - ow / 2, ly = cy + sgn * ow;
+        g += `<line x1="${hx}" y1="${cy}" x2="${hx}" y2="${ly}" stroke="${col}" stroke-width="1.5"/>
+          <path d="M${hx} ${ly} A${ow} ${ow} 0 0 ${sgn < 0 ? 1 : 0} ${cx + ow / 2} ${cy}" fill="none" stroke="${sel ? BP.accent : BP.soft}" stroke-width=".9" stroke-dasharray="3 2"/>`;
+      } else {
+        const hy = cy + ow / 2, lx = cx - sgn * ow;
+        g += `<line x1="${cx}" y1="${hy}" x2="${lx}" y2="${hy}" stroke="${col}" stroke-width="1.5"/>
+          <path d="M${lx} ${hy} A${ow} ${ow} 0 0 ${sgn < 0 ? 1 : 0} ${cx} ${cy - ow / 2}" fill="none" stroke="${sel ? BP.accent : BP.soft}" stroke-width=".9" stroke-dasharray="3 2"/>`;
+      }
     }
+    // hit area for selecting/dragging
+    if (opts.editable) g += h
+      ? `<rect class="opening" data-o="${k}" x="${cx - ow / 2}" y="${cy - 9}" width="${ow}" height="18" fill="${sel ? "#ffd16633" : "transparent"}" style="cursor:ew-resize"/>`
+      : `<rect class="opening" data-o="${k}" x="${cx - 9}" y="${cy - ow / 2}" width="18" height="${ow}" fill="${sel ? "#ffd16633" : "transparent"}" style="cursor:ns-resize"/>`;
   });
 
   // Labels
@@ -146,61 +129,62 @@ function planSVG(floor, p, opts = {}) {
   return { inner: bpDefs(id) + g, vw, vh, svg: `<svg viewBox="0 0 ${vw} ${vh}" style="width:100%;max-width:760px;touch-action:none;border-radius:10px">${bpDefs(id)}${g}</svg>`, X, Y, PX, M, W, L };
 }
 
-/** Front elevation as blueprint SVG, derived from the front-most rooms of each floor. */
-function elevationSVG(floors, p, opts = {}) {
-  const W = +p.width, H = +p.floorHeight || 3.5, F = floors.length, ov = p.overhang ?? 0.6, pitch = (p.pitch ?? 30) * Math.PI / 180;
-  const roofH = p.roof === "flat" ? 0.9 : (W / 2 + ov) * Math.tan(pitch);
-  const totalH = F * H + roofH + 0.6, PX = 520 / Math.max(W + 2 * ov, totalH * 1.1), M = 80, id = opts.uid || "e";
-  const vw = (W + 2 * ov) * PX + 2 * M + 60, base = M + (F * H + roofH) * PX, vh = base + 110;
-  const X = x => M + (x + ov) * PX, Y = h => base - h * PX;
+const SIDES = {
+  front: { label: "FRONT ELEVATION", len: p => p.width, on: (o, p) => o.dir === "h" && o.y < 0.05, u: (o, p) => o.x },
+  back:  { label: "REAR ELEVATION",  len: p => p.width, on: (o, p) => o.dir === "h" && o.y > p.length - 0.05, u: (o, p) => p.width - o.x },
+  left:  { label: "LEFT ELEVATION",  len: p => p.length, on: (o, p) => o.dir === "v" && o.x < 0.05, u: (o, p) => p.length - o.y },
+  right: { label: "RIGHT ELEVATION", len: p => p.length, on: (o, p) => o.dir === "v" && o.x > p.width - 0.05, u: (o, p) => o.y },
+};
+
+/** Elevation of one side (front/back/left/right) as blueprint SVG, built from each floor's exterior openings. */
+function elevationSVG(floors, p, side = "front", opts = {}) {
+  const S = SIDES[side], Wd = S.len(p), H = +p.floorHeight || 3.5, F = floors.length, ov = p.overhang ?? 0.6;
+  const pitch = (p.pitch ?? 30) * Math.PI / 180, gableEnd = side === "front" || side === "back";
+  const roofH = p.roof === "flat" ? 0.9 : (p.width / 2 + ov) * Math.tan(pitch);
+  const PX = 380 / Math.max(Wd + 2 * ov, (F * H + roofH) * 1.25), M = 70, id = opts.uid || "e" + side;
+  const vw = (Wd + 2 * ov) * PX + 2 * M + 70, base = M + 20 + (F * H + roofH) * PX, vh = base + 100;
+  const X = u => M + (u + ov) * PX, Y = h => base - h * PX;
   let g = `<rect width="${vw}" height="${vh}" fill="${BP.bg}"/><rect width="${vw}" height="${vh}" fill="url(#g2${id})" opacity=".55"/>`;
-  // ground
-  g += `<line x1="${M - 40}" y1="${base}" x2="${X(W + ov) + 40}" y2="${base}" stroke="${BP.line}" stroke-width="2.5"/>
-    <rect x="${M - 40}" y="${base}" width="${X(W + ov) + 80 - M}" height="10" fill="url(#hatch${id})" opacity=".7"/>`;
-  // walls
-  g += `<rect x="${X(0)}" y="${Y(F * H)}" width="${W * PX}" height="${F * H * PX}" fill="#ffffff06" stroke="${BP.line}" stroke-width="2"/>`;
+  g += `<line x1="${M - 30}" y1="${base}" x2="${X(Wd + ov) + 30}" y2="${base}" stroke="${BP.line}" stroke-width="2.5"/>
+    <rect x="${M - 30}" y="${base}" width="${X(Wd + ov) + 60 - M}" height="10" fill="url(#hatch${id})" opacity=".7"/>
+    <rect x="${X(0)}" y="${Y(F * H)}" width="${Wd * PX}" height="${F * H * PX}" fill="#ffffff06" stroke="${BP.line}" stroke-width="2"/>`;
   floors.forEach((f, i) => {
     const y0 = i * H;
-    if (i) g += `<line x1="${X(0)}" x2="${X(W)}" y1="${Y(y0)}" y2="${Y(y0)}" stroke="${BP.line}" stroke-width="1.2" stroke-dasharray="8 4"/>`;
-    const front = f.rooms.filter(r => r.y < 0.05 && (r.type || r.name) !== "Stairs");
-    front.forEach(r => {
-      const t = r.type || r.name, cx = r.x + r.w / 2;
-      if (i === 0 && t === "Living") {
-        const dw = 1.0, dh = 2.2;
-        g += `<rect x="${X(cx - dw - 0.2)}" y="${Y(dh)}" width="${dw * PX}" height="${dh * PX}" fill="none" stroke="${BP.line}" stroke-width="1.5"/>
-          <circle cx="${X(cx - 0.35)}" cy="${Y(1.05)}" r="2.5" fill="${BP.line}"/>`;
-        if (r.w > 2.6) g += win(cx + 0.7, y0 + 1.0, Math.min(1.5, r.w - 2.6), 1.2);
-      } else {
-        const ww = Math.min(t === "Bathroom" ? 0.6 : 1.5, r.w * 0.55), wh = t === "Bathroom" ? 0.5 : 1.2;
-        g += win(cx, y0 + (t === "Bathroom" ? 1.6 : 1.0), ww, wh);
-      }
+    if (i) g += `<line x1="${X(0)}" x2="${X(Wd)}" y1="${Y(y0)}" y2="${Y(y0)}" stroke="${BP.line}" stroke-width="1.1" stroke-dasharray="8 4"/>`;
+    (f.openings || []).filter(o => S.on(o, p)).forEach(o => {
+      const u = S.u(o, p), x = X(u - o.w / 2), w = o.w * PX, top = Y(y0 + o.sill + o.h), hh = o.h * PX;
+      if (o.kind === "door") g += `<rect x="${x}" y="${top}" width="${w}" height="${hh}" fill="none" stroke="${BP.line}" stroke-width="1.6"/>
+          <circle cx="${x + w * 0.8}" cy="${top + hh * 0.52}" r="2.3" fill="${BP.line}"/>`;
+      else g += `<rect x="${x}" y="${top}" width="${w}" height="${hh}" fill="#ffffff10" stroke="${BP.line}" stroke-width="1.4"/>
+          <line x1="${x + w / 2}" x2="${x + w / 2}" y1="${top}" y2="${top + hh}" stroke="${BP.line}" stroke-width=".8"/>
+          <line x1="${x - 3}" x2="${x + w + 3}" y1="${top + hh}" y2="${top + hh}" stroke="${BP.line}" stroke-width="2"/>`;
     });
   });
-  function win(cx, sill, w, h) {
-    return `<rect x="${X(cx - w / 2)}" y="${Y(sill + h)}" width="${w * PX}" height="${h * PX}" fill="#ffffff10" stroke="${BP.line}" stroke-width="1.4"/>
-      <line x1="${X(cx)}" x2="${X(cx)}" y1="${Y(sill + h)}" y2="${Y(sill)}" stroke="${BP.line}" stroke-width=".8"/>
-      <line x1="${X(cx - w / 2) - 3}" x2="${X(cx + w / 2) + 3}" y1="${Y(sill)}" y2="${Y(sill)}" stroke="${BP.line}" stroke-width="2"/>`;
-  }
-  // roof
   const top = F * H;
   if (p.roof === "flat") {
-    g += `<rect x="${X(-0.1)}" y="${Y(top + 0.9)}" width="${(W + 0.2) * PX}" height="${0.9 * PX}" fill="none" stroke="${BP.line}" stroke-width="2"/>
-      <line x1="${X(-0.1)}" x2="${X(W + 0.1)}" y1="${Y(top + 0.15)}" y2="${Y(top + 0.15)}" stroke="${BP.soft}"/>`;
+    g += `<rect x="${X(-0.1)}" y="${Y(top + 0.9)}" width="${(Wd + 0.2) * PX}" height="${0.9 * PX}" fill="none" stroke="${BP.line}" stroke-width="2"/>
+      <line x1="${X(-0.1)}" x2="${X(Wd + 0.1)}" y1="${Y(top + 0.15)}" y2="${Y(top + 0.15)}" stroke="${BP.soft}"/>`;
   } else {
-    const ridgeL = p.roof === "hip" ? W * 0.3 : W / 2, ridgeR = p.roof === "hip" ? W * 0.7 : W / 2;
-    g += `<polygon points="${X(-ov)},${Y(top - 0.1)} ${X(ridgeL)},${Y(top + roofH)} ${X(ridgeR)},${Y(top + roofH)} ${X(W + ov)},${Y(top - 0.1)}"
-      fill="url(#hatch${id})" fill-opacity=".35" stroke="${BP.line}" stroke-width="2"/>
-      <text x="${X(W * 0.15)}" y="${Y(top + roofH * 0.45)}" fill="${BP.accent}" font-size="11">${Math.round(p.pitch ?? 30)}°</text>`;
+    // Ridge runs front-to-back: gable ends face front/back; sides show the roof slope.
+    let pts;
+    if (gableEnd) {
+      const rl = p.roof === "hip" ? Wd * 0.3 : Wd / 2, rr = p.roof === "hip" ? Wd * 0.7 : Wd / 2;
+      pts = [[-ov, top - 0.1], [rl, top + roofH], [rr, top + roofH], [Wd + ov, top - 0.1]];
+    } else {
+      const inset = p.roof === "hip" ? Math.min(Wd / 2 - 0.2, p.width / 2 + ov) : -ov;
+      pts = [[-ov, top - 0.1], [inset, top + roofH], [Wd - inset, top + roofH], [Wd + ov, top - 0.1]];
+    }
+    g += `<polygon points="${pts.map(([u, h]) => `${X(u)},${Y(h)}`).join(" ")}" fill="url(#hatch${id})" fill-opacity=".35" stroke="${BP.line}" stroke-width="2"/>`;
+    if (gableEnd) g += `<text x="${X(Wd * 0.12)}" y="${Y(top + roofH * 0.45)}" fill="${BP.accent}" font-size="11">${Math.round(p.pitch ?? 30)}°</text>`;
   }
-  // levels
-  const lv = (h, label) => `<line x1="${X(W + ov) + 8}" x2="${X(W + ov) + 50}" y1="${Y(h)}" y2="${Y(h)}" stroke="${BP.line}" stroke-width=".8"/>
-    <polygon points="${X(W + ov) + 14},${Y(h)} ${X(W + ov) + 20},${Y(h) - 7} ${X(W + ov) + 8},${Y(h) - 7}" fill="${BP.line}"/>
-    <text x="${X(W + ov) + 24}" y="${Y(h) - 3}" fill="${BP.line}" font-size="10">${label}</text>`;
+  const lv = (h, label) => `<line x1="${X(Wd + ov) + 8}" x2="${X(Wd + ov) + 50}" y1="${Y(h)}" y2="${Y(h)}" stroke="${BP.line}" stroke-width=".8"/>
+    <polygon points="${X(Wd + ov) + 14},${Y(h)} ${X(Wd + ov) + 20},${Y(h) - 7} ${X(Wd + ov) + 8},${Y(h) - 7}" fill="${BP.line}"/>
+    <text x="${X(Wd + ov) + 24}" y="${Y(h) - 3}" fill="${BP.line}" font-size="10">${label}</text>`;
   for (let i = 0; i <= F; i++) g += lv(i * H, (i ? "+" : "±") + (i * H).toFixed(2));
   if (p.roof !== "flat") g += lv(top + roofH, "+" + (top + roofH).toFixed(2));
-  g += dimLine(X(0), base + 26, X(W), base + 26, fmtM(W) + " m", 14);
-  g += titleBlock(vw - 250, vh - 62, 236, opts.project || "Construct", "FRONT ELEVATION", `Scale NTS · ${p.roof} roof · ${new Date().toLocaleDateString()}`);
-  return `<svg viewBox="0 0 ${vw} ${vh}" style="width:100%;max-width:760px;border-radius:10px">${bpDefs(id)}${g}</svg>`;
+  g += dimLine(X(0), base + 26, X(Wd), base + 26, fmtM(Wd) + " m", 14);
+  g += titleBlock(vw - 220, 10, 206, opts.project || "Construct", S.label, `Scale NTS · ${p.roof} roof`);
+  return `<svg viewBox="0 0 ${vw} ${vh}" style="width:100%;border-radius:10px">${bpDefs(id)}${g}</svg>`;
 }
 
 /** Overlap / unassigned area check for warnings. */

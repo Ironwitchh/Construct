@@ -27,7 +27,7 @@ Building a house is the biggest purchase most families ever make — yet plannin
 | Step | Module | Output |
 |---|---|---|
 | 1 | 🏠 **Project** | Plot size, floors, bedrooms, bathrooms, roof, finish quality, start date |
-| 2 | 📐 **Blueprint editor** | Blueprint-style floor plans for every level — **drag to move, drag corners to resize, add/rename/delete rooms** — with walls, doors, windows, dimension chains and title block. Front elevation with adjustable roof pitch & overhang. Export to SVG. Edits flow straight into the budget. |
+| 2 | 📐 **Blueprint editor** | Blueprint-style floor plans for every level — **drag to move, drag corners to resize, add/rename/delete rooms; drag doors & windows along any wall, set width/height/sill, flip door swing** — with walls, dimension chains and title block. **Four elevations (front, rear, left, right)** generated from the plan, with adjustable roof pitch & overhang. Export to SVG. Edits flow straight into the budget. |
 | 3 | 💰 **Budget (BoQ)** | 30+ work items with quantities computed from the design; editable unit prices; cost per m²; CSV export |
 | 4 | 📅 **Schedule** | Work packages with dependencies and overlaps, Gantt chart with a "today" line; **export to MS Project (.xml) and Primavera P6 (.xer)** |
 | 5 | 📈 **S-Curve** | Planned cumulative % weighted by cost, week by week, vs. actual progress |
@@ -79,8 +79,7 @@ Quantities come from the generated layout: wall lengths (perimeter + internal wa
 
 **🟡 Intermediate**
 - [ ] Snap rooms to each other's walls; auto-fill gaps
-- [ ] Move doors and windows by hand
-- [ ] Side and rear elevations
+- [ ] Sections (potongan) A-A and B-B
 - [ ] Import schedules back from MS Project / P6
 - [ ] Working-day calendars & holidays per country
 - [ ] Payment schedule (termin) linked to progress milestones
