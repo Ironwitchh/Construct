@@ -187,4 +187,81 @@ function kpis(est, sch, pct, startDate, today = new Date()) {
   };
 }
 
-if (typeof module !== "undefined") module.exports = { plan, estimate, schedule, sCurve, plannedAt, actualPct, kpis, roomProgram };
+
+// ---------- Exports: MS Project (MSPDI XML) & Primavera P6 (XER) ----------
+// Construct schedules in calendar days, so tasks are exported on a 7-day / 8-hour calendar
+// (MSPDI: elapsed days) to keep dates identical to the app.
+const TASK_PRED = Object.fromEntries(TASKS.map(([g, , pred, lag]) => [g, [pred, lag]]));
+
+function links(sch) {
+  // Returns [{task, pred, type:'FS'|'SS', lagDays}]
+  const idx = Object.fromEntries(sch.tasks.map(t => [t.name, t]));
+  return sch.tasks.flatMap(t => {
+    const [pred, lag] = TASK_PRED[t.name] || [];
+    const p = pred && idx[pred];
+    if (!p) return [];
+    return lag >= 1 ? [{ task: t, pred: p, type: "FS", lagDays: 0 }]
+                    : [{ task: t, pred: p, type: "SS", lagDays: t.start - p.start }];
+  });
+}
+
+const xmlEsc = s => String(s).replace(/[<>&"']/g, c => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "'": "&apos;" }[c]));
+const isoDay = (start, d, hh) => { const x = new Date(start + "T00:00:00Z"); x.setUTCDate(x.getUTCDate() + d); return x.toISOString().slice(0, 10) + hh; };
+
+function toMSPDI(sch, proj, pct = {}) {
+  const name = xmlEsc(proj.name || "Construct project");
+  const uid = Object.fromEntries(sch.tasks.map((t, i) => [t.name, i + 1]));
+  const L = links(sch);
+  const tasks = sch.tasks.map((t, i) => `
+    <Task>
+      <UID>${i + 1}</UID><ID>${i + 1}</ID><Name>${xmlEsc(t.name)}</Name><Type>1</Type>
+      <OutlineNumber>${i + 1}</OutlineNumber><OutlineLevel>1</OutlineLevel>
+      <Start>${isoDay(proj.start, t.start, "T08:00:00")}</Start><Finish>${isoDay(proj.start, t.end - 1, "T17:00:00")}</Finish>
+      <Duration>PT${t.dur * 24}H0M0S</Duration><DurationFormat>8</DurationFormat>
+      <PercentComplete>${Math.round(pct[t.name] || 0)}</PercentComplete>
+      <Notes>Budget weight ${(t.weight * 100).toFixed(2)}% · cost ${Math.round(t.cost)}</Notes>${
+      L.filter(l => l.task === t).map(l => `
+      <PredecessorLink><PredecessorUID>${uid[l.pred.name]}</PredecessorUID><Type>${l.type === "FS" ? 1 : 3}</Type><CrossProject>0</CrossProject><LinkLag>${l.lagDays * 1440 * 10}</LinkLag><LagFormat>8</LagFormat></PredecessorLink>`).join("")}
+    </Task>`).join("");
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Project xmlns="http://schemas.microsoft.com/project">
+  <Name>${name}.xml</Name><Title>${name}</Title>
+  <ScheduleFromStart>1</ScheduleFromStart><StartDate>${proj.start}T08:00:00</StartDate>
+  <MinutesPerDay>480</MinutesPerDay><MinutesPerWeek>3360</MinutesPerWeek><DaysPerMonth>30</DaysPerMonth>
+  <Tasks>
+    <Task><UID>0</UID><ID>0</ID><Name>${name}</Name><Type>1</Type><OutlineNumber>0</OutlineNumber><OutlineLevel>0</OutlineLevel><Summary>1</Summary></Task>${tasks}
+  </Tasks>
+</Project>
+`;
+}
+
+function toXER(sch, proj, pct = {}, currency = "IDR") {
+  const T = (name, fields, rows) => `%T\t${name}\n%F\t${fields.join("\t")}\n` + rows.map(r => `%R\t${r.join("\t")}\n`).join("");
+  const dt = (d, h) => isoDay(proj.start, d, ` ${h}`);
+  const today = new Date().toISOString().slice(0, 10) + " 00:00";
+  const code = (proj.name || "CONSTRUCT").replace(/[^A-Za-z0-9]/g, "").slice(0, 20).toUpperCase() || "CONSTRUCT";
+  const day = n => `(0||${n}()((0||0(s|08:00|f|16:00)())))`;
+  const clndr = `(0||CalendarData()((0||DaysOfWeek()(${[1, 2, 3, 4, 5, 6, 7].map(day).join("")}))(0||VIEW(ShowTotal|Y)())(0||Exceptions()())))`;
+  const L = links(sch);
+  return [
+    `ERMHDR\t19.12\t${today.slice(0, 10)}\tProject\tconstruct\tconstruct\tdbxDatabaseNoName\tProject Management\t${currency}\n`,
+    T("CALENDAR", ["clndr_id", "default_flag", "clndr_name", "proj_id", "base_clndr_id", "last_chng_date", "clndr_type", "day_hr_cnt", "week_hr_cnt", "month_hr_cnt", "year_hr_cnt", "rsrc_private", "clndr_data"],
+      [[1, "Y", "Construct 7-day", "", "", today, "CA_Base", 8, 56, 240, 2920, "N", clndr]]),
+    T("PROJECT", ["proj_id", "proj_short_name", "clndr_id", "plan_start_date", "plan_end_date", "scd_end_date", "last_recalc_date", "def_duration_type", "def_task_type", "def_complete_pct_type", "task_code_base", "task_code_step", "task_code_prefix"],
+      [[1, code, 1, dt(0, "08:00"), dt(sch.days - 1, "16:00"), dt(sch.days - 1, "16:00"), dt(0, "08:00"), "DT_FixedDUR2", "TT_Task", "CP_Phys", 1000, 10, "A"]]),
+    T("PROJWBS", ["wbs_id", "proj_id", "obs_id", "seq_num", "proj_node_flag", "status_code", "wbs_short_name", "wbs_name", "parent_wbs_id"],
+      [[1, 1, "", 0, "Y", "WS_Open", code, proj.name || "Construct project", ""]]),
+    T("TASK", ["task_id", "proj_id", "wbs_id", "clndr_id", "phys_complete_pct", "complete_pct_type", "task_type", "duration_type", "status_code", "task_code", "task_name", "target_drtn_hr_cnt", "remain_drtn_hr_cnt", "target_start_date", "target_end_date", "early_start_date", "early_end_date"],
+      sch.tasks.map((t, i) => {
+        const p = pct[t.name] || 0;
+        return [i + 1, 1, 1, 1, p, "CP_Phys", "TT_Task", "DT_FixedDUR2", p >= 100 ? "TK_Complete" : p > 0 ? "TK_Active" : "TK_NotStart",
+          `A${1000 + i * 10}`, t.name, t.dur * 8, Math.round(t.dur * 8 * (1 - p / 100)),
+          dt(t.start, "08:00"), dt(t.end - 1, "16:00"), dt(t.start, "08:00"), dt(t.end - 1, "16:00")];
+      })),
+    T("TASKPRED", ["task_pred_id", "task_id", "pred_task_id", "proj_id", "pred_proj_id", "pred_type", "lag_hr_cnt"],
+      L.map((l, i) => [i + 1, sch.tasks.indexOf(l.task) + 1, sch.tasks.indexOf(l.pred) + 1, 1, 1, l.type === "FS" ? "PR_FS" : "PR_SS", l.lagDays * 8])),
+    "%E\n",
+  ].join("");
+}
+
+if (typeof module !== "undefined") module.exports = { plan, estimate, schedule, sCurve, plannedAt, actualPct, kpis, roomProgram, toMSPDI, toXER, links };

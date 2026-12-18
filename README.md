@@ -27,12 +27,12 @@ Building a house is the biggest purchase most families ever make — yet plannin
 | 1 | 🏠 **Project** | Plot size, floors, bedrooms, bathrooms, roof, finish quality, start date |
 | 2 | 📐 **Plan & Elevation** | Concept floor plan for every level + front elevation (gable, hip or flat roof) |
 | 3 | 💰 **Budget (BoQ)** | 30+ work items with quantities computed from the design; editable unit prices; cost per m²; CSV export |
-| 4 | 📅 **Schedule** | Work packages with dependencies and overlaps, Gantt chart with a "today" line |
+| 4 | 📅 **Schedule** | Work packages with dependencies and overlaps, Gantt chart with a "today" line; **export to MS Project (.xml) and Primavera P6 (.xer)** |
 | 5 | 📈 **S-Curve** | Planned cumulative % weighted by cost, week by week, vs. actual progress |
 | 6 | ✅ **Progress** | Update % complete per package; record weekly snapshots and actual cost |
 | 7 | 📊 **Dashboard** | Status, planned vs actual, deviation, **SPI**, **CPI**, earned value, forecast finish date |
 
-Plus: save/open project files, print everything to PDF.
+Plus: save/open project files, print everything to PDF, and hand the schedule to the tools professionals already use — MS Project and Primavera P6.
 
 ## ⚡ Quick start
 
@@ -78,7 +78,8 @@ Quantities come from the generated layout: wall lengths (perimeter + internal wa
 **🟡 Intermediate**
 - [ ] Drag-to-resize rooms in the floor plan
 - [ ] Side and rear elevations
-- [ ] Export schedule to **MS Project XML** and **Primavera XER**
+- [ ] Import schedules back from MS Project / P6
+- [ ] Working-day calendars & holidays per country
 - [ ] Payment schedule (termin) linked to progress milestones
 - [ ] Material list (cement bags, bricks, rebar kg) from the BoQ
 

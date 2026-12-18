@@ -24,3 +24,21 @@ for (const p of [
   console.log(`${p.width}x${p.length} ${p.floors}F: area ${est.area} m², total IDR ${fmt(est.total)} (${fmt(est.perM2)}/m²), ${sch.days} days, rooms/floor ${est.floors.map(f => f.rooms.length)}, KPI planned ${k.planned.toFixed(1)}% actual ${k.actual.toFixed(1)}% → ${k.status}`);
 }
 console.log("All tests passed ✅");
+
+// Export checks
+{
+  const p = { name: "Test & House", width: 8, length: 12, floors: 2, floorHeight: 3.5, bedrooms: 4, bathrooms: 3, roof: "gable", quality: "standard", start: "2027-01-04" };
+  const sch = E.schedule(E.estimate(p, PRICE_SETS.ID));
+  const xml = E.toMSPDI(sch, p, { Preparation: 100 });
+  fs.writeFileSync("/tmp/construct-test.xml", xml);
+  assert(xml.includes("Test &amp; House") && (xml.match(/<Task>/g) || []).length === sch.tasks.length + 1);
+  const xer = E.toXER(sch, p, { Preparation: 100 });
+  fs.writeFileSync("/tmp/construct-test.xer", xer);
+  assert(xer.startsWith("ERMHDR") && xer.trim().endsWith("%E"));
+  for (const t of ["CALENDAR", "PROJECT", "PROJWBS", "TASK", "TASKPRED"]) assert(xer.includes(`%T\t${t}\n`), t);
+  // every %R row has the same number of columns as its %F
+  let f = 0; for (const l of xer.split("\n")) { if (l.startsWith("%F")) f = l.split("\t").length; if (l.startsWith("%R")) assert.equal(l.split("\t").length, f, l); }
+  // links: lagged tasks reproduce the app's start dates
+  for (const l of E.links(sch)) assert.equal(l.type === "FS" ? l.pred.end : l.pred.start + l.lagDays, l.task.start, l.task.name);
+  console.log(`Exports OK: MSPDI ${xml.length} bytes, XER ${xer.length} bytes, ${E.links(sch).length} links`);
+}

@@ -71,7 +71,9 @@
       <table id="rabT"></table><p class="hint">Edit any unit price — totals, schedule weights and S-curve update automatically.</p></div>
   </section>
 
-  <section id="sched"><div class="card"><h3>Gantt chart</h3><div id="gantt"></div></div>
+  <section id="sched"><div class="card"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
+      <h3 style="margin:0">Gantt chart</h3><span class="noprint"><button class="p" onclick="exportMSP()">⬇ MS Project (.xml)</button> <button class="p" onclick="exportXER()">⬇ Primavera P6 (.xer)</button></span></div>
+      <p class="hint noprint" style="margin-top:0">Exports use a 7-day calendar so dates match Construct. Progress % is included.</p><div id="gantt"></div></div>
     <div class="card"><table id="schedT"></table></div></section>
 
   <section id="curve"><div class="card"><h3>S-curve — planned vs actual</h3><div id="scurve"></div>
@@ -281,6 +283,9 @@ function renderDash(){
 function download(name, data, type){ const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data], {type})); a.download = name; a.click(); }
 function exportJSON(){ download((S.name || 'project').replace(/[^\w -]/g,'') + '.construct.json', JSON.stringify(S, null, 2), 'application/json'); }
 $('imp').onchange = async e => { try{ S = {...DEF, ...JSON.parse(await e.target.files[0].text())}; save(); location.reload(); }catch{ alert('Not a valid Construct file.'); } };
+const fname = ext => (S.name || 'project').replace(/[^\w -]/g,'') + ext;
+function exportMSP(){ download(fname('.xml'), toMSPDI(sch, S, S.pct), 'application/xml'); }
+function exportXER(){ download(fname('.xer'), toXER(sch, S, S.pct, set.currency), 'text/plain'); }
 function exportCSV(){
   const rows = [['Group','Item','Qty','Unit','Unit price','Total'], ...est.rows.map(r => [r.group, r.name, r.qty, r.unit, r.price, r.total]), ['','TOTAL','','','',est.total]];
   download('budget.csv', rows.map(r => r.map(c => `"${String(c).replace(/"/g,'""')}"`).join(',')).join('\n'), 'text/csv');
