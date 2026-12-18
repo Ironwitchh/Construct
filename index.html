@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Construct — plan, budget & monitor your house build</title>
+<style>
+  :root{--bg:#0c0f14;--card:#151a23;--line:#252c39;--txt:#e9edf4;--mut:#8b94a7;--acc:#f97316;--ok:#30a46c;--bad:#e5484d;--blue:#3b82f6}
+  *{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--txt)}
+  header{display:flex;align-items:center;gap:10px;padding:14px 20px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+  .logo{font-weight:800;font-size:21px}.logo b{color:var(--acc)}.hint{font-size:12px;color:var(--mut)}
+  .hdr-btns{margin-left:auto;display:flex;gap:6px}
+  nav{display:flex;gap:6px;padding:12px 20px;flex-wrap:wrap;max-width:1200px;margin:0 auto}
+  nav button.on{border-color:var(--acc);color:#fff;background:#2a1a0e}
+  main{max-width:1200px;margin:0 auto;padding:0 20px 60px}
+  section{display:none}section.on{display:block}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px;overflow:auto}
+  h3{margin:0 0 12px;font-size:15px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+  label{display:block;font-size:12px;color:var(--mut);margin-bottom:4px}
+  input,select{width:100%;background:#0f1218;color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:9px;font:inherit}
+  button{background:#222836;color:var(--txt);border:1px solid var(--line);padding:8px 13px;border-radius:8px;cursor:pointer;font-size:13px}
+  button.p{background:var(--acc);color:#1a0d02;border:0;font-weight:600}
+  table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+  th{color:var(--mut);font-weight:500}td.n,th.n{text-align:right}
+  tr.g td{background:#1b2130;font-weight:600}tr.tot td{font-weight:800;font-size:14px;border-top:2px solid var(--acc)}
+  td input{width:120px;padding:5px;text-align:right}
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:14px}
+  .kpi{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
+  .kpi .v{font-size:clamp(17px,1.9vw,24px);font-weight:800;margin-top:4px;overflow-wrap:anywhere}.kpi .s{font-size:12px;color:var(--mut);margin-top:2px}
+  .bar{height:8px;background:#0f1218;border-radius:99px;overflow:hidden}.bar i{display:block;height:100%;background:var(--acc)}
+  svg text{font-family:system-ui,sans-serif}
+  .plans{display:flex;gap:16px;flex-wrap:wrap}.plans>div{flex:1;min-width:280px}
+  .tag{display:inline-block;padding:3px 10px;border-radius:99px;font-size:12px;font-weight:600}
+  .warn{background:#2a1a0e;border:1px solid #5a3410;color:#fdba74;padding:10px 12px;border-radius:10px;font-size:13px;margin-bottom:14px}
+  @media print{header,nav,.noprint{display:none}section{display:block!important;break-after:page}body{background:#fff;color:#000}.card,.kpi{border-color:#ccc;background:#fff}}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">Con<b>struct</b></div><span class="hint">plan · budget · schedule · monitor your house build</span>
+  <div class="hdr-btns">
+    <button onclick="exportJSON()">⬇ Save project</button>
+    <button onclick="$('imp').click()">⬆ Open</button><input type="file" id="imp" accept=".json" hidden>
+    <button onclick="window.print()">🖨 Print</button>
+  </div>
+</header>
+<nav id="nav">
+  <button data-s="project" class="on">🏠 Project</button><button data-s="design">📐 Plan & Elevation</button>
+  <button data-s="rab">💰 Budget (BoQ)</button><button data-s="sched">📅 Schedule</button>
+  <button data-s="curve">📈 S-Curve</button><button data-s="progress">✅ Progress</button><button data-s="dash">📊 Dashboard</button>
+</nav>
+<main>
+  <section id="project" class="on">
+    <div class="card"><h3>House parameters</h3><div class="grid" id="form"></div>
+      <p class="hint" style="margin-top:12px">Everything updates instantly and is saved in this browser. Use <b>Save project</b> to keep a file.</p></div>
+    <div class="card"><h3>Summary</h3><div class="kpis" id="summary" style="margin:0"></div></div>
+  </section>
+
+  <section id="design">
+    <div class="warn">Concept sketch only — room sizes are a starting layout, not an architect's or engineer's drawing.</div>
+    <div class="card"><h3>Floor plans</h3><div class="plans" id="plans"></div></div>
+    <div class="card"><h3>Front elevation</h3><div id="elev"></div></div>
+  </section>
+
+  <section id="rab">
+    <div class="warn" id="srcNote"></div>
+    <div class="card"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px" class="noprint">
+      <h3 style="margin:0">Bill of quantities & budget</h3>
+      <span><button onclick="resetPrices()">↺ Reset prices</button> <button class="p" onclick="exportCSV()">⬇ CSV</button></span></div>
+      <table id="rabT"></table><p class="hint">Edit any unit price — totals, schedule weights and S-curve update automatically.</p></div>
+  </section>
+
+  <section id="sched"><div class="card"><h3>Gantt chart</h3><div id="gantt"></div></div>
+    <div class="card"><table id="schedT"></table></div></section>
+
+  <section id="curve"><div class="card"><h3>S-curve — planned vs actual</h3><div id="scurve"></div>
+    <p class="hint">Planned curve from task cost weights. Actual points come from progress snapshots (✅ Progress tab).</p></div>
+    <div class="card"><table id="curveT"></table></div></section>
+
+  <section id="progress"><div class="card"><h3>Update progress</h3>
+    <p class="hint">Set the % complete of each work package, then record a weekly snapshot for the S-curve.</p>
+    <table id="progT"></table>
+    <div style="margin-top:12px;display:flex;gap:8px;align-items:end;flex-wrap:wrap" class="noprint">
+      <div><label>Snapshot date</label><input type="date" id="snapDate"></div>
+      <div><label>Actual cost to date (optional)</label><input type="number" id="snapCost" min="0"></div>
+      <button class="p" onclick="snapshot()">📌 Record snapshot</button></div></div>
+    <div class="card"><h3>Snapshots</h3><table id="snapT"></table></div></section>
+
+  <section id="dash"><div class="kpis" id="kpis"></div>
+    <div class="card"><h3>Work packages</h3><div id="pkgBars"></div></div>
+    <div class="card"><h3>S-curve</h3><div id="dashCurve"></div></div></section>
+</main>
+<script src="prices.js"></script>
+<script src="engine.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const DEF = {name:'My House', country:'ID', width:6, length:10, floors:1, floorHeight:3.5, bedrooms:2, bathrooms:1,
+  roof:'gable', quality:'standard', start:new Date().toISOString().slice(0,10), overrides:{}, pct:{}, snaps:[]};
+let S = {...DEF};
+try{ S = {...DEF, ...JSON.parse(localStorage.construct || '{}')}; }catch{}
+const save = () => { try{ localStorage.construct = JSON.stringify(S); }catch{} };
+
+const FIELDS = [
+  ['name','Project name','text'],['country','Price set','select',() => Object.entries(PRICE_SETS).map(([k,v]) => [k, `${v.country} (${v.currency})`])],
+  ['width','Plot width (m)','number'],['length','Plot depth (m)','number'],['floors','Floors','select',() => [[1,1],[2,2],[3,3]]],
+  ['floorHeight','Floor height (m)','number'],['bedrooms','Bedrooms','number'],['bathrooms','Bathrooms','number'],
+  ['roof','Roof type','select',() => [['gable','Gable'],['hip','Hip'],['flat','Flat (concrete)']]],
+  ['quality','Finish quality','select',() => [['basic','Basic'],['standard','Standard'],['premium','Premium']]],
+  ['start','Start date','date'],
+];
+$('form').innerHTML = FIELDS.map(([k,l,t,o]) => `<div><label>${l}</label>${t === 'select'
+  ? `<select data-k="${k}">${o().map(([v,n]) => `<option value="${v}">${n}</option>`).join('')}</select>`
+  : `<input data-k="${k}" type="${t}" ${t === 'number' ? 'step="any" min="0"' : ''}>`}</div>`).join('');
+document.querySelectorAll('[data-k]').forEach(el => {
+  el.value = S[el.dataset.k];
+  el.oninput = () => { const k = el.dataset.k; S[k] = el.type === 'number' || k === 'floors' ? +el.value : el.value;
+    if(k === 'country') S.overrides = {}; save(); render(); };
+});
+
+document.querySelectorAll('#nav button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('#nav button,section').forEach(e => e.classList.remove('on'));
+  b.classList.add('on'); $(b.dataset.s).classList.add('on');
+});
+
+let est, sch, curve, set;
+const money = n => new Intl.NumberFormat(set.locale, {style:'currency', currency:set.currency, maximumFractionDigits:0}).format(n);
+const num = (n, d = 2) => (+n).toLocaleString(set.locale, {maximumFractionDigits:d});
+const addDays = d => { const x = new Date(S.start); x.setDate(x.getDate() + d); return x; };
+const dstr = d => d.toLocaleDateString(set.locale, {day:'numeric', month:'short', year:'numeric'});
+
+function render(){
+  set = PRICE_SETS[S.country] || PRICE_SETS.ID;
+  const p = {...S, bedrooms:Math.max(1, S.bedrooms|0), bathrooms:Math.max(1, S.bathrooms|0), width:Math.max(3, +S.width||3), length:Math.max(4, +S.length||4)};
+  est = estimate(p, set, S.overrides); sch = schedule(est); curve = sCurve(sch);
+  $('summary').innerHTML = [['Floor area', num(est.area,1)+' m²', `${p.width} × ${p.length} m × ${est.floors.length} floor(s)`],
+    ['Estimated budget', money(est.total), money(est.perM2)+' / m²'], ['Duration', Math.ceil(sch.days/7)+' weeks', `${sch.days} days`],
+    ['Finish', dstr(addDays(sch.days)), 'from '+dstr(new Date(S.start))]].map(kpi).join('');
+  renderDesign(p); renderRAB(); renderSched(); renderCurve(); renderProgress(); renderDash();
+}
+const kpi = ([l,v,s,c]) => `<div class="kpi"><div class="hint">${l}</div><div class="v" ${c?`style="color:${c}"`:''}>${v}</div><div class="s">${s||''}</div></div>`;
+
+// ---------- Plan & elevation ----------
+const COLORS = {Living:'#f9731633', Dining:'#eab30833', Kitchen:'#22c55e33', Bedroom:'#3b82f633', 'Master bedroom':'#6366f133',
+  Bathroom:'#06b6d433', 'Family room':'#a855f733', Stairs:'#64748b55', Laundry:'#14b8a633'};
+function renderDesign(p){
+  $('plans').innerHTML = est.floors.map(f => {
+    const sc = 300 / Math.max(p.width, p.length), W = p.width*sc, L = p.length*sc;
+    return `<div><div class="hint">Floor ${f.level} · front ↓</div><svg viewBox="-30 -10 ${W+50} ${L+45}" style="width:100%;max-width:420px">
+      ${f.rooms.map(r => `<rect x="${r.x*sc}" y="${r.y*sc}" width="${r.w*sc}" height="${r.d*sc}" fill="${COLORS[r.name]}" stroke="#cbd5e1" stroke-width="2"/>
+        <text x="${(r.x+r.w/2)*sc}" y="${(r.y+r.d/2)*sc}" fill="#e9edf4" font-size="${Math.min(12, r.w*sc/7)}" text-anchor="middle">${r.name}</text>
+        <text x="${(r.x+r.w/2)*sc}" y="${(r.y+r.d/2)*sc+13}" fill="#8b94a7" font-size="${Math.min(10, r.w*sc/8)}" text-anchor="middle">${num(r.w,1)}×${num(r.d,1)} m</text>`).join('')}
+      <rect x="0" y="0" width="${W}" height="${L}" fill="none" stroke="#e9edf4" stroke-width="4"/>
+      <text x="${W/2}" y="${L+22}" fill="#f97316" font-size="12" text-anchor="middle">${p.width} m</text>
+      <text x="-10" y="${L/2}" fill="#f97316" font-size="12" text-anchor="middle" transform="rotate(-90 -10 ${L/2})">${p.length} m</text></svg></div>`;
+  }).join('');
+  const sc = 380 / Math.max(p.width + 2, (p.floorHeight * est.floors.length + p.width / 2) * 1.2), W = p.width*sc, H = p.floorHeight*sc, F = est.floors.length;
+  const roofH = p.roof === 'flat' ? 0.5*sc : (p.width/2+0.6)*Math.tan(Math.PI/6)*sc, base = F*H + roofH + 10, ov = 0.6*sc;
+  let g = `<rect x="${ov}" y="${roofH+10}" width="${W}" height="${F*H}" fill="#1f2633" stroke="#cbd5e1" stroke-width="2"/>`;
+  for(let f = 0; f < F; f++){
+    const y = base - (f+1)*H, n = Math.max(1, Math.floor(p.width/2.2));
+    if(f) g += `<line x1="${ov}" x2="${ov+W}" y1="${y+H}" y2="${y+H}" stroke="#475569" stroke-width="2"/>`;
+    for(let i = 0; i < n; i++){
+      const cx = ov + W*(i+0.5)/n;
+      if(f === 0 && i === Math.floor(n/2)) g += `<rect x="${cx-0.45*sc}" y="${base-2.1*sc}" width="${0.9*sc}" height="${2.1*sc}" fill="#7c2d12" stroke="#f97316"/>`;
+      else g += `<rect x="${cx-0.6*sc}" y="${y+H*0.3}" width="${1.2*sc}" height="${1.2*sc}" fill="#0ea5e955" stroke="#7dd3fc"/>`;
+    }
+  }
+  const top = 10 + roofH;
+  g += p.roof === 'flat' ? `<rect x="${ov-4}" y="${top-0.5*sc}" width="${W+8}" height="${0.5*sc}" fill="#475569"/>`
+    : p.roof === 'hip' ? `<polygon points="0,${top} ${ov+W*0.25},10 ${ov+W*0.75},10 ${W+2*ov},${top}" fill="#9a3412" stroke="#f97316" stroke-width="2"/>`
+    : `<polygon points="0,${top} ${ov+W/2},10 ${W+2*ov},${top}" fill="#9a3412" stroke="#f97316" stroke-width="2"/>`;
+  g += `<line x1="-20" x2="${W+2*ov+20}" y1="${base}" y2="${base}" stroke="#8b94a7" stroke-width="2"/>
+    <text x="${ov+W/2}" y="${base+20}" fill="#f97316" font-size="12" text-anchor="middle">${p.width} m</text>
+    <text x="${W+2*ov+28}" y="${base-F*H/2}" fill="#f97316" font-size="12">${num(F*p.floorHeight,1)} m</text>`;
+  $('elev').innerHTML = `<svg viewBox="-30 0 ${W+2*ov+100} ${base+30}" style="width:100%;max-width:560px">${g}</svg>`;
+}
+
+// ---------- RAB ----------
+function renderRAB(){
+  $('srcNote').innerHTML = `⚠️ <b>${esc(set.country)} prices:</b> ${esc(set.source)} Edit unit prices to match quotes in your city.`;
+  let h = `<tr><th>#</th><th>Work item</th><th class="n">Qty</th><th>Unit</th><th class="n">Unit price</th><th class="n">Total</th><th class="n">%</th></tr>`, g = '', i = 0;
+  for(const r of est.rows){
+    if(r.group !== g){ g = r.group; const gt = est.rows.filter(x => x.group === g).reduce((s,x) => s + x.total, 0);
+      h += `<tr class="g"><td colspan="5">${esc(g)}</td><td class="n">${money(gt)}</td><td class="n">${num(gt/est.total*100,1)}</td></tr>`; }
+    h += `<tr><td>${++i}</td><td>${esc(r.name)}</td><td class="n">${num(r.qty)}</td><td>${r.unit}</td>
+      <td class="n"><input type="number" value="${r.price}" data-key="${r.key}" ${S.overrides[r.key] != null ? 'style="border-color:var(--acc)"' : ''}></td>
+      <td class="n">${money(r.total)}</td><td class="n">${num(r.total/est.total*100,1)}</td></tr>`;
+  }
+  h += `<tr class="tot"><td colspan="5">TOTAL (${num(est.area,1)} m² · ${money(est.perM2)}/m²)</td><td class="n">${money(est.total)}</td><td class="n">100</td></tr>`;
+  $('rabT').innerHTML = h;
+  $('rabT').querySelectorAll('input').forEach(el => el.onchange = () => { S.overrides[el.dataset.key] = +el.value; save(); render(); });
+}
+function resetPrices(){ S.overrides = {}; save(); render(); }
+
+// ---------- Schedule ----------
+function renderSched(){
+  const days = sch.days, wpx = 760 / days, rowH = 30, h = sch.tasks.length*rowH + 40;
+  let g = '';
+  for(let w = 0; w <= Math.ceil(days/7); w += Math.max(1, Math.ceil(days/7/12)))
+    g += `<line x1="${170+w*7*wpx}" x2="${170+w*7*wpx}" y1="20" y2="${h}" stroke="#252c39"/><text x="${170+w*7*wpx}" y="14" fill="#8b94a7" font-size="10" text-anchor="middle">W${w}</text>`;
+  sch.tasks.forEach((t, i) => {
+    const y = 26 + i*rowH, done = (S.pct[t.name]||0)/100;
+    g += `<text x="0" y="${y+14}" fill="#e9edf4" font-size="12">${t.name}</text>
+      <rect x="${170+t.start*wpx}" y="${y}" width="${t.dur*wpx}" height="18" rx="4" fill="#f9731640" stroke="#f97316"/>
+      <rect x="${170+t.start*wpx}" y="${y}" width="${t.dur*wpx*done}" height="18" rx="4" fill="#f97316"/>`;
+  });
+  const today = Math.floor((new Date() - new Date(S.start)) / 864e5);
+  if(today >= 0 && today <= days) g += `<line x1="${170+today*wpx}" x2="${170+today*wpx}" y1="20" y2="${h}" stroke="#3b82f6" stroke-width="2" stroke-dasharray="4"/><text x="${172+today*wpx}" y="${h}" fill="#3b82f6" font-size="10">today</text>`;
+  $('gantt').innerHTML = `<svg viewBox="0 0 940 ${h+6}" style="width:100%;min-width:640px">${g}</svg>`;
+  $('schedT').innerHTML = `<tr><th>Work package</th><th>Start</th><th>Finish</th><th class="n">Days</th><th class="n">Cost</th><th class="n">Weight %</th></tr>` +
+    sch.tasks.map(t => `<tr><td>${t.name}</td><td>${dstr(addDays(t.start))}</td><td>${dstr(addDays(t.end))}</td><td class="n">${t.dur}</td><td class="n">${money(t.cost)}</td><td class="n">${num(t.weight*100,2)}</td></tr>`).join('');
+}
+
+// ---------- S-curve ----------
+function curveSVG(){
+  const n = curve.length, W = 760, H = 260, x = w => 50 + w/n*W, y = v => 20 + H - v/100*H;
+  let g = '';
+  for(let v = 0; v <= 100; v += 25) g += `<line x1="50" x2="${50+W}" y1="${y(v)}" y2="${y(v)}" stroke="#252c39"/><text x="42" y="${y(v)+4}" fill="#8b94a7" font-size="10" text-anchor="end">${v}%</text>`;
+  for(let w = 0; w <= n; w += Math.max(1, Math.ceil(n/12))) g += `<text x="${x(w)}" y="${H+36}" fill="#8b94a7" font-size="10" text-anchor="middle">W${w}</text>`;
+  g += `<polyline fill="none" stroke="#f97316" stroke-width="3" points="${x(0)},${y(0)} ${curve.map((v,i) => `${x(i+1)},${y(v)}`).join(' ')}"/>`;
+  const pts = S.snaps.map(s => [(new Date(s.date) - new Date(S.start))/864e5/7, s.actual]).filter(([w]) => w >= 0).sort((a,b) => a[0]-b[0]);
+  if(pts.length) g += `<polyline fill="none" stroke="#3b82f6" stroke-width="3" points="${x(0)},${y(0)} ${pts.map(([w,v]) => `${x(w)},${y(v)}`).join(' ')}"/>` +
+    pts.map(([w,v]) => `<circle cx="${x(w)}" cy="${y(v)}" r="4" fill="#3b82f6"/>`).join('');
+  g += `<rect x="60" y="24" width="12" height="4" fill="#f97316"/><text x="78" y="30" fill="#e9edf4" font-size="11">Planned</text>
+    <rect x="140" y="24" width="12" height="4" fill="#3b82f6"/><text x="158" y="30" fill="#e9edf4" font-size="11">Actual</text>`;
+  return `<svg viewBox="0 0 ${W+70} ${H+46}" style="width:100%;min-width:560px">${g}</svg>`;
+}
+function renderCurve(){
+  $('scurve').innerHTML = curveSVG();
+  $('curveT').innerHTML = `<tr><th>Week</th><th>Week ending</th><th class="n">Planned cumulative %</th><th class="n">Planned this week %</th></tr>` +
+    curve.map((v,i) => `<tr><td>W${i+1}</td><td>${dstr(addDays((i+1)*7))}</td><td class="n">${num(v)}</td><td class="n">${num(v-(curve[i-1]||0))}</td></tr>`).join('');
+}
+
+// ---------- Progress ----------
+function renderProgress(){
+  $('progT').innerHTML = `<tr><th>Work package</th><th class="n">Weight %</th><th>% complete</th><th class="n">Weighted %</th></tr>` +
+    sch.tasks.map(t => `<tr><td>${t.name}</td><td class="n">${num(t.weight*100)}</td>
+      <td><input type="range" min="0" max="100" step="5" value="${S.pct[t.name]||0}" data-t="${t.name}" style="width:180px;vertical-align:middle"> <b>${S.pct[t.name]||0}%</b></td>
+      <td class="n">${num(t.weight*(S.pct[t.name]||0))}</td></tr>`).join('') +
+    `<tr class="tot"><td colspan="3">Overall actual progress</td><td class="n">${num(actualPct(sch, S.pct))}%</td></tr>`;
+  $('progT').querySelectorAll('input').forEach(el => el.onchange = () => { S.pct[el.dataset.t] = +el.value; save(); render(); });
+  if(!$('snapDate').value) $('snapDate').value = new Date().toISOString().slice(0,10);
+  $('snapT').innerHTML = S.snaps.length ? `<tr><th>Date</th><th class="n">Planned %</th><th class="n">Actual %</th><th class="n">Deviation</th><th class="n">Actual cost</th><th></th></tr>` +
+    S.snaps.map((s,i) => { const pl = Math.min(100, plannedAt(sch, (new Date(s.date) - new Date(S.start))/864e5));
+      return `<tr><td>${dstr(new Date(s.date))}</td><td class="n">${num(pl)}</td><td class="n">${num(s.actual)}</td>
+      <td class="n" style="color:${s.actual-pl >= 0 ? 'var(--ok)' : 'var(--bad)'}">${num(s.actual-pl)}</td><td class="n">${s.cost ? money(s.cost) : '—'}</td>
+      <td><button onclick="delSnap(${i})">✕</button></td></tr>`; }).join('') : '<tr><td class="hint">No snapshots yet.</td></tr>';
+}
+function snapshot(){
+  const date = $('snapDate').value; if(!date) return;
+  S.snaps = S.snaps.filter(s => s.date !== date);
+  S.snaps.push({date, actual:actualPct(sch, S.pct), cost:+$('snapCost').value || 0});
+  S.snaps.sort((a,b) => a.date.localeCompare(b.date)); $('snapCost').value = ''; save(); render();
+}
+function delSnap(i){ S.snaps.splice(i,1); save(); render(); }
+
+// ---------- Dashboard ----------
+function renderDash(){
+  const k = kpis(est, sch, S.pct, S.start);
+  const last = [...S.snaps].reverse().find(s => s.cost), col = k.dev >= 0 ? 'var(--ok)' : k.dev > -5 ? 'var(--acc)' : 'var(--bad)';
+  const cpi = last ? (est.total * last.actual / 100) / last.cost : null;
+  $('kpis').innerHTML = [
+    ['Status', k.status, `day ${k.day} of ${sch.days}`, col],
+    ['Planned progress', num(k.planned,1)+'%', 'should be done by today'],
+    ['Actual progress', num(k.actual,1)+'%', `deviation ${k.dev >= 0 ? '+' : ''}${num(k.dev,1)}%`, col],
+    ['SPI', num(k.spi,2), k.spi >= 1 ? 'on or ahead of schedule' : 'behind schedule', col],
+    ['Forecast finish', k.forecastDays ? dstr(addDays(k.forecastDays)) : '—', 'plan: '+dstr(addDays(sch.days))],
+    ['Budget', money(est.total), 'earned value '+money(k.earned)],
+    ['Cost (CPI)', cpi ? num(cpi,2) : '—', last ? `spent ${money(last.cost)}` : 'record actual cost in Progress', cpi ? (cpi >= 1 ? 'var(--ok)' : 'var(--bad)') : ''],
+  ].map(kpi).join('');
+  $('pkgBars').innerHTML = sch.tasks.map(t => { const a = S.pct[t.name]||0, pl = Math.min(100, Math.max(0, (k.day - t.start)/t.dur*100));
+    return `<div style="margin:10px 0"><div style="display:flex;justify-content:space-between;font-size:13px"><span>${t.name}</span>
+      <span class="hint">${a}% done · plan ${num(pl,0)}%</span></div><div class="bar" style="position:relative"><i style="width:${a}%;background:${a >= pl ? 'var(--ok)' : 'var(--acc)'}"></i>
+      <span style="position:absolute;left:${pl}%;top:-3px;width:2px;height:14px;background:#3b82f6"></span></div></div>`; }).join('');
+  $('dashCurve').innerHTML = curveSVG();
+}
+
+// ---------- Import / export ----------
+function download(name, data, type){ const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data], {type})); a.download = name; a.click(); }
+function exportJSON(){ download((S.name || 'project').replace(/[^\w -]/g,'') + '.construct.json', JSON.stringify(S, null, 2), 'application/json'); }
+$('imp').onchange = async e => { try{ S = {...DEF, ...JSON.parse(await e.target.files[0].text())}; save(); location.reload(); }catch{ alert('Not a valid Construct file.'); } };
+function exportCSV(){
+  const rows = [['Group','Item','Qty','Unit','Unit price','Total'], ...est.rows.map(r => [r.group, r.name, r.qty, r.unit, r.price, r.total]), ['','TOTAL','','','',est.total]];
+  download('budget.csv', rows.map(r => r.map(c => `"${String(c).replace(/"/g,'""')}"`).join(',')).join('\n'), 'text/csv');
+}
+render();
+</script>
+</body>
+</html>

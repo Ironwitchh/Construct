@@ -1,0 +1,26 @@
+// Run: node test.js
+const assert = require("assert");
+const fs = require("fs");
+eval(fs.readFileSync(__dirname + "/prices.js", "utf8") + ";global.PRICE_SETS=PRICE_SETS");
+const E = require("./engine.js");
+const fmt = n => Math.round(n).toLocaleString("en-US");
+for (const p of [
+  { width: 6, length: 10, floors: 1, floorHeight: 3.5, bedrooms: 2, bathrooms: 1, roof: "gable", quality: "standard" },
+  { width: 8, length: 12, floors: 2, floorHeight: 3.5, bedrooms: 4, bathrooms: 3, roof: "hip", quality: "premium" },
+  { width: 7, length: 9, floors: 3, floorHeight: 3.2, bedrooms: 5, bathrooms: 3, roof: "flat", quality: "basic" },
+]) {
+  const est = E.estimate(p, PRICE_SETS.ID);
+  const sch = E.schedule(est), sc = E.sCurve(sch);
+  est.floors.forEach(f => {
+    const a = f.rooms.reduce((s, r) => s + r.w * r.d, 0);
+    assert(Math.abs(a - p.width * p.length) < 1e-6, "rooms fill floor");
+  });
+  assert.equal(est.floors.length, p.floors);
+  assert(est.rows.every(r => r.total >= 0 && Number.isFinite(r.total)));
+  for (let i = 1; i < sc.length; i++) assert(sc[i] >= sc[i - 1] - 1e-9, "S-curve monotonic");
+  assert.equal(sc.at(-1), 100);
+  const w = sch.tasks.reduce((s, t) => s + t.weight, 0); assert(Math.abs(w - 1) < 1e-9, "weights sum 1");
+  const k = E.kpis(est, sch, Object.fromEntries(sch.tasks.map(t => [t.name, 50])), "2026-01-01", new Date("2026-02-01"));
+  console.log(`${p.width}x${p.length} ${p.floors}F: area ${est.area} m², total IDR ${fmt(est.total)} (${fmt(est.perM2)}/m²), ${sch.days} days, rooms/floor ${est.floors.map(f => f.rooms.length)}, KPI planned ${k.planned.toFixed(1)}% actual ${k.actual.toFixed(1)}% → ${k.status}`);
+}
+console.log("All tests passed ✅");
