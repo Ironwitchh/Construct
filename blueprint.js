@@ -74,7 +74,8 @@ function planSVG(floor, p, opts = {}) {
   (floor.openings || []).forEach((o, k) => {
     const ext = o.dir === "h" ? (o.y < 0.05 || o.y > L - 0.05) : (o.x < 0.05 || o.x > W - 0.05);
     const th = (ext ? EXT_WALL : INT_WALL) * PX, ow = o.w * PX, cx = X(o.x), cy = Y(o.y), sel = k === opts.selOpen;
-    const col = sel ? BP.accent : BP.line, h = o.dir === "h";
+    const clash = opts.clash && opts.clash.has(k), h = o.dir === "h";
+    const col = clash ? "#ff6b6b" : sel ? BP.accent : BP.line;
     // gap in the wall
     g += h ? `<rect x="${cx - ow / 2}" y="${cy - th / 2 - 1}" width="${ow}" height="${th + 2}" fill="${BP.bg}"/>`
            : `<rect x="${cx - th / 2 - 1}" y="${cy - ow / 2}" width="${th + 2}" height="${ow}" fill="${BP.bg}"/>`;
@@ -98,8 +99,8 @@ function planSVG(floor, p, opts = {}) {
     }
     // hit area for selecting/dragging
     if (opts.editable) g += h
-      ? `<rect class="opening" data-o="${k}" x="${cx - ow / 2}" y="${cy - 9}" width="${ow}" height="18" fill="${sel ? "#ffd16633" : "transparent"}" style="cursor:ew-resize"/>`
-      : `<rect class="opening" data-o="${k}" x="${cx - 9}" y="${cy - ow / 2}" width="18" height="${ow}" fill="${sel ? "#ffd16633" : "transparent"}" style="cursor:ns-resize"/>`;
+      ? `<rect class="opening" data-o="${k}" x="${cx - ow / 2}" y="${cy - 9}" width="${ow}" height="18" fill="${clash ? "#ff6b6b55" : sel ? "#ffd16633" : "transparent"}" style="cursor:ew-resize"/>`
+      : `<rect class="opening" data-o="${k}" x="${cx - 9}" y="${cy - ow / 2}" width="18" height="${ow}" fill="${clash ? "#ff6b6b55" : sel ? "#ffd16633" : "transparent"}" style="cursor:ns-resize"/>`;
   });
 
   // Labels
@@ -138,18 +139,20 @@ const SIDES = {
 
 /** Elevation of one side (front/back/left/right) as blueprint SVG, built from each floor's exterior openings. */
 function elevationSVG(floors, p, side = "front", opts = {}) {
-  const S = SIDES[side], Wd = S.len(p), H = +p.floorHeight || 3.5, F = floors.length, ov = p.overhang ?? 0.6;
+  const S = SIDES[side], Wd = S.len(p), F = floors.length, ov = p.overhang ?? 0.6;
+  const hs = floors.map(f => f.height || +p.floorHeight || 3.5), lvl = hs.map((_, i) => hs.slice(0, i).reduce((a, b) => a + b, 0));
+  const TOT = hs.reduce((a, b) => a + b, 0);
   const pitch = (p.pitch ?? 30) * Math.PI / 180, gableEnd = side === "front" || side === "back";
   const roofH = p.roof === "flat" ? 0.9 : (p.width / 2 + ov) * Math.tan(pitch);
-  const PX = 380 / Math.max(Wd + 2 * ov, (F * H + roofH) * 1.25), M = 70, id = opts.uid || "e" + side;
-  const vw = (Wd + 2 * ov) * PX + 2 * M + 70, base = M + 20 + (F * H + roofH) * PX, vh = base + 100;
+  const PX = 380 / Math.max(Wd + 2 * ov, (TOT + roofH) * 1.25), M = 70, id = opts.uid || "e" + side;
+  const vw = (Wd + 2 * ov) * PX + 2 * M + 70, base = M + 20 + (TOT + roofH) * PX, vh = base + 100;
   const X = u => M + (u + ov) * PX, Y = h => base - h * PX;
   let g = `<rect width="${vw}" height="${vh}" fill="${BP.bg}"/><rect width="${vw}" height="${vh}" fill="url(#g2${id})" opacity=".55"/>`;
   g += `<line x1="${M - 30}" y1="${base}" x2="${X(Wd + ov) + 30}" y2="${base}" stroke="${BP.line}" stroke-width="2.5"/>
     <rect x="${M - 30}" y="${base}" width="${X(Wd + ov) + 60 - M}" height="10" fill="url(#hatch${id})" opacity=".7"/>
-    <rect x="${X(0)}" y="${Y(F * H)}" width="${Wd * PX}" height="${F * H * PX}" fill="#ffffff06" stroke="${BP.line}" stroke-width="2"/>`;
+    <rect x="${X(0)}" y="${Y(TOT)}" width="${Wd * PX}" height="${TOT * PX}" fill="#ffffff06" stroke="${BP.line}" stroke-width="2"/>`;
   floors.forEach((f, i) => {
-    const y0 = i * H;
+    const y0 = lvl[i];
     if (i) g += `<line x1="${X(0)}" x2="${X(Wd)}" y1="${Y(y0)}" y2="${Y(y0)}" stroke="${BP.line}" stroke-width="1.1" stroke-dasharray="8 4"/>`;
     (f.openings || []).filter(o => S.on(o, p)).forEach(o => {
       const u = S.u(o, p), x = X(u - o.w / 2), w = o.w * PX, top = Y(y0 + o.sill + o.h), hh = o.h * PX;
@@ -160,7 +163,7 @@ function elevationSVG(floors, p, side = "front", opts = {}) {
           <line x1="${x - 3}" x2="${x + w + 3}" y1="${top + hh}" y2="${top + hh}" stroke="${BP.line}" stroke-width="2"/>`;
     });
   });
-  const top = F * H;
+  const top = TOT;
   if (p.roof === "flat") {
     g += `<rect x="${X(-0.1)}" y="${Y(top + 0.9)}" width="${(Wd + 0.2) * PX}" height="${0.9 * PX}" fill="none" stroke="${BP.line}" stroke-width="2"/>
       <line x1="${X(-0.1)}" x2="${X(Wd + 0.1)}" y1="${Y(top + 0.15)}" y2="${Y(top + 0.15)}" stroke="${BP.soft}"/>`;
@@ -180,7 +183,7 @@ function elevationSVG(floors, p, side = "front", opts = {}) {
   const lv = (h, label) => `<line x1="${X(Wd + ov) + 8}" x2="${X(Wd + ov) + 50}" y1="${Y(h)}" y2="${Y(h)}" stroke="${BP.line}" stroke-width=".8"/>
     <polygon points="${X(Wd + ov) + 14},${Y(h)} ${X(Wd + ov) + 20},${Y(h) - 7} ${X(Wd + ov) + 8},${Y(h) - 7}" fill="${BP.line}"/>
     <text x="${X(Wd + ov) + 24}" y="${Y(h) - 3}" fill="${BP.line}" font-size="10">${label}</text>`;
-  for (let i = 0; i <= F; i++) g += lv(i * H, (i ? "+" : "±") + (i * H).toFixed(2));
+  [...lvl, TOT].forEach((h, i) => g += lv(h, (i ? "+" : "±") + h.toFixed(2)));
   if (p.roof !== "flat") g += lv(top + roofH, "+" + (top + roofH).toFixed(2));
   g += dimLine(X(0), base + 26, X(Wd), base + 26, fmtM(Wd) + " m", 14);
   g += titleBlock(vw - 220, 10, 206, opts.project || "Construct", S.label, `Scale NTS · ${p.roof} roof`);

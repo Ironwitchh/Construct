@@ -56,6 +56,8 @@
   <section id="project" class="on">
     <div class="card"><h3>House parameters</h3><div class="grid" id="form"></div>
       <p class="hint" style="margin-top:12px">Everything updates instantly and is saved in this browser. Use <b>Save project</b> to keep a file.</p></div>
+    <div class="card"><h3>Floors</h3><p class="hint" style="margin-top:0">Set each level separately. Ground floor always has living, kitchen & dining; upper floors get a family room and stairs.</p>
+      <table id="floorT"></table></div>
     <div class="card"><h3>Summary</h3><div class="kpis" id="summary" style="margin:0"></div></div>
   </section>
 
@@ -120,12 +122,19 @@ const DEF = {name:'My House', country:'ID', width:6, length:10, floors:1, floorH
   layouts:[], openings:[], pitch:30, overhang:0.6};
 let S = {...DEF};
 try{ S = {...DEF, ...JSON.parse(localStorage.construct || '{}')}; }catch{}
+function syncFloors(){ // keep one settings row per floor
+  const F = Math.max(1, S.floors | 0);
+  if(!Array.isArray(S.floorCfg) || !S.floorCfg.length) S.floorCfg = defaultFloorCfg({...S, floors:F});
+  while(S.floorCfg.length < F) S.floorCfg.push({height:+S.floorHeight || 3.5, bedrooms:2, bathrooms:1});
+  S.floorCfg.length = F;
+}
+syncFloors();
 const save = () => { try{ localStorage.construct = JSON.stringify(S); }catch{} };
 
 const FIELDS = [
   ['name','Project name','text'],['country','Price set','select',() => Object.entries(PRICE_SETS).map(([k,v]) => [k, `${v.country} (${v.currency})`])],
   ['width','Plot width (m)','number'],['length','Plot depth (m)','number'],['floors','Floors','select',() => [[1,1],[2,2],[3,3]]],
-  ['floorHeight','Floor height (m)','number'],['bedrooms','Bedrooms','number'],['bathrooms','Bathrooms','number'],
+  ['floorHeight','Default floor height (m)','number'],
   ['roof','Roof type','select',() => [['gable','Gable'],['hip','Hip'],['flat','Flat (concrete)']]],
   ['quality','Finish quality','select',() => [['basic','Basic'],['standard','Standard'],['premium','Premium']]],
   ['start','Start date','date'],
@@ -137,7 +146,9 @@ document.querySelectorAll('[data-k]').forEach(el => {
   el.value = S[el.dataset.k];
   el.oninput = () => { const k = el.dataset.k; S[k] = el.type === 'number' || k === 'floors' ? +el.value : el.value;
     if(k === 'country') S.overrides = {};
-    if(['width','length','floors','bedrooms','bathrooms'].includes(k) && S.layouts.some(l => l && l.length)){
+    if(k === 'floors') syncFloors();
+    if(k === 'floorHeight') S.floorCfg.forEach(c => c.height = S.floorHeight);
+    if(['width','length','floors'].includes(k) && S.layouts.some(l => l && l.length)){
       if(confirm('Regenerate the floor plans for the new size/rooms? (Cancel keeps your edited plans)')){ S.layouts = []; S.openings = []; }
     }
     save(); render(); };
@@ -156,21 +167,43 @@ const dstr = d => d.toLocaleDateString(set.locale, {day:'numeric', month:'short'
 
 function render(){
   set = PRICE_SETS[S.country] || PRICE_SETS.ID;
-  const p = {...S, bedrooms:Math.max(1, S.bedrooms|0), bathrooms:Math.max(1, S.bathrooms|0), width:Math.max(3, +S.width||3), length:Math.max(4, +S.length||4)};
+  syncFloors();
+  const p = {...S, width:Math.max(3, +S.width||3), length:Math.max(4, +S.length||4),
+    floorCfg:S.floorCfg.map((c, i) => ({height:Math.max(2.4, +c.height || 3.5), bedrooms:Math.max(0, c.bedrooms|0), bathrooms:Math.max(i ? 0 : 1, c.bathrooms|0)}))};
   p.layouts = S.layouts; p.openings = S.openings; p.pitch = S.pitch; p.overhang = S.overhang; curPv = p;
   est = estimate(p, set, S.overrides); sch = schedule(est); curve = sCurve(sch);
   $('summary').innerHTML = [['Floor area', num(est.area,1)+' m²', `${p.width} × ${p.length} m × ${est.floors.length} floor(s)`],
     ['Estimated budget', money(est.total), money(est.perM2)+' / m²'], ['Duration', Math.ceil(sch.days/7)+' weeks', `${sch.days} days`],
     ['Finish', dstr(addDays(sch.days)), 'from '+dstr(new Date(S.start))]].map(kpi).join('');
-  renderDesign(p); renderRAB(); renderSched(); renderCurve(); renderProgress(); renderDash();
+  renderFloors(p); renderDesign(p); renderRAB(); renderSched(); renderCurve(); renderProgress(); renderDash();
 }
 const kpi = ([l,v,s,c]) => `<div class="kpi"><div class="hint">${l}</div><div class="v" ${c?`style="color:${c}"`:''}>${v}</div><div class="s">${s||''}</div></div>`;
+
+// ---------- Per-floor settings ----------
+function renderFloors(p){
+  $('floorT').innerHTML = `<tr><th>Level</th><th>Height (m)</th><th>Bedrooms</th><th>Bathrooms</th><th class="n">Rooms</th><th class="n">Floor-to-floor level</th></tr>` +
+    est.floors.map((f, i) => { const c = S.floorCfg[i], lvl = est.floors.slice(0, i).reduce((a, x) => a + x.height, 0);
+      return `<tr><td><b>Floor ${i + 1}</b>${f.custom ? ' <span class="hint">✎ edited</span>' : ''}</td>
+        <td><input type="number" step="0.1" min="2.4" data-fc="${i}" data-f="height" value="${c.height}"></td>
+        <td><input type="number" step="1" min="0" data-fc="${i}" data-f="bedrooms" value="${c.bedrooms}"></td>
+        <td><input type="number" step="1" min="${i ? 0 : 1}" data-fc="${i}" data-f="bathrooms" value="${c.bathrooms}"></td>
+        <td class="n">${f.rooms.length}</td><td class="n">${(i ? '+' : '±') + lvl.toFixed(2)} m</td></tr>`; }).join('') +
+    `<tr class="tot"><td>Total</td><td>${est.floors.reduce((a, f) => a + f.height, 0).toFixed(2)} m</td>
+      <td>${S.floorCfg.reduce((a, c) => a + (c.bedrooms|0), 0)} bedrooms</td><td>${S.floorCfg.reduce((a, c) => a + (c.bathrooms|0), 0)} bathrooms</td><td></td><td></td></tr>`;
+  $('floorT').querySelectorAll('input').forEach(el => el.onchange = () => {
+    const i = +el.dataset.fc, k = el.dataset.f; S.floorCfg[i][k] = +el.value;
+    if(k !== 'height' && ((S.layouts[i] && S.layouts[i].length) || (S.openings[i] && S.openings[i].length))){
+      if(confirm(`Floor ${i + 1} was edited by hand. Regenerate its rooms, doors & windows for the new count?`)){ S.layouts[i] = null; S.openings[i] = null; }
+    }
+    save(); render();
+  });
+}
 
 // ---------- Plan & elevation (blueprint editor) ----------
 let edFloor = 0, edSel = null, planInfo = null, editorBound = false;
 function renderDesign(p){
   edFloor = Math.min(edFloor, est.floors.length - 1);
-  $('floorTabs').innerHTML = est.floors.map((f,i) => `<button class="${i === edFloor ? 'p' : ''}" onclick="edFloor=${i};edSel=null;edOpen=null;render()">Floor ${f.level}${f.custom ? ' ✎' : ''}</button>`).join(' ') +
+  $('floorTabs').innerHTML = est.floors.map((f,i) => `<button class="${i === edFloor ? 'p' : ''}" onclick="edFloor=${i};edSel=null;edOpen=null;render()">Floor ${f.level}${f.custom || f.customOpenings ? ' ✎' : ''}${openingClashes(f.openings).size ? ' ⚠️' : ''}</button>`).join(' ') +
     ` <button onclick="resetFloor()">↺ Reset rooms</button> <button onclick="resetOpenings()">↺ Reset doors/windows</button> <button onclick="dlSVG('planSvg','floor-'+(edFloor+1)+'-plan')">⬇ SVG</button>`;
   drawPlan(p);
   $('pitch').value = S.pitch; $('pitchV').textContent = S.pitch; $('overhang').value = S.overhang; $('ovV').textContent = S.overhang;
@@ -188,7 +221,9 @@ function floorOpenings(){
   return S.openings[edFloor];
 }
 function drawPlan(p){
-  const floor = est.floors[edFloor], info = planSVG(floor, p, {sel:edOpen == null ? edSel : null, selOpen:edOpen, editable:true, uid:'pl', project:S.name});
+  const floor = est.floors[edFloor], clash = openingClashes(floor.openings);
+  const info = planSVG(floor, p, {sel:edOpen == null ? edSel : null, selOpen:edOpen, clash, editable:true, uid:'pl', project:S.name});
+  const clashNote = clash.size ? `<span style="color:#ff8a8a;font-weight:600">⚠️ ${clash.size} doors/windows overlap (red) · </span>` : '';
   const svg = $('planSvg'); svg.setAttribute('viewBox', `0 0 ${info.vw} ${info.vh}`); svg.innerHTML = info.inner; planInfo = info;
   if(!editorBound){ bindEditor(); editorBound = true; }
   const chk = layoutCheck(floor.rooms, p.width, p.length), r = edSel != null ? floor.rooms[edSel] : null;
@@ -199,7 +234,7 @@ function drawPlan(p){
       ${[['w','Width (m)'],['h','Height (m)'],['sill','Sill height (m)']].map(([k,l]) => `<div><label>${l}</label><input class="w" type="number" step="0.05" min="0" data-of="${k}" value="${(+o[k]).toFixed(2)}"></div>`).join('')}
       ${o.kind === 'door' && !o.main ? '<button onclick="flipDoor()">⇅ Flip swing</button>' : ''}
       <button onclick="dupOpening()">⧉ Duplicate</button><button onclick="delOpening()" style="color:#ff8a8a">🗑 Delete</button>
-      <span class="hint" style="margin-left:auto">${o.main ? 'Main entrance · ' : ''}drag along a wall to move</span>`;
+      <span class="hint" style="margin-left:auto">${clashNote}${clash.has(edOpen) ? '<b style="color:#ff8a8a">this one overlaps — drag it away</b> · ' : ''}${o.main ? 'Main entrance · ' : ''}drag along a wall to move</span>`;
     $('ok').onchange = e => { const x = floorOpenings()[edOpen]; x.kind = e.target.value;
       Object.assign(x, x.kind === 'door' ? {h:2.1, sill:0} : {h:1.2, sill:0.9}); commit(); };
     document.querySelectorAll('#edBar [data-of]').forEach(el => el.onchange = () => { floorOpenings()[edOpen][el.dataset.of] = Math.max(0, +(+el.value).toFixed(2)); commit(); });
@@ -210,7 +245,7 @@ function drawPlan(p){
     <div><label>Type (for costs)</label><select id="rt">${ROOM_TYPES.map(t => `<option ${t === (r.type || r.name) ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
     ${['x','y','w','d'].map(k => `<div><label>${{x:'X (m)',y:'Y from front (m)',w:'Width (m)',d:'Depth (m)'}[k]}</label><input class="w" type="number" step="0.1" min="0" data-f="${k}" value="${(+r[k]).toFixed(2)}"></div>`).join('')}
     <button onclick="dupRoom()">⧉ Duplicate</button><button onclick="delRoom()" style="color:#ff8a8a">🗑 Delete</button>` : '<span class="hint">Select a room to edit it.</span>') +
-    `<span class="hint" style="margin-left:auto">${chk.overlap ? `⚠️ overlap ${chk.overlap} m² · ` : ''}${chk.empty > 0.5 ? `unassigned ${chk.empty} m² · ` : ''}${floor.rooms.length} rooms</span>`;
+    `<span class="hint" style="margin-left:auto">${clashNote}${chk.overlap ? `⚠️ overlap ${chk.overlap} m² · ` : ''}${chk.empty > 0.5 ? `unassigned ${chk.empty} m² · ` : ''}${floor.rooms.length} rooms</span>`;
   if(r){
     $('rn').onchange = e => { floorRooms()[edSel].name = e.target.value; commit(); };
     $('rt').onchange = e => { floorRooms()[edSel].type = e.target.value; commit(); };

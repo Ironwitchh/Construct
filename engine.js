@@ -10,6 +10,19 @@ const ZONE = { Living: 0, "Master bedroom": 0, Bedroom: 1, "Family room": 1, Sta
 function roomProgram(p) {
   const F = Math.max(1, Math.min(4, p.floors | 0));
   const floors = Array.from({ length: F }, () => []);
+  // Per-floor settings: bedrooms & bathrooms chosen for each level.
+  if (Array.isArray(p.floorCfg) && p.floorCfg.length === F) {
+    let master = false;
+    floors.forEach((f, i) => {
+      const c = p.floorCfg[i] || {};
+      if (i === 0) f.push("Living", "Kitchen", "Dining");
+      else f.push("Family room");
+      if (F > 1) f.push("Stairs");
+      for (let b = 0; b < (c.bedrooms | 0); b++) { f.push(!master && (i > 0 || F === 1) ? "Master bedroom" : "Bedroom"); if (i > 0 || F === 1) master = true; }
+      for (let b = 0; b < (c.bathrooms | 0); b++) f.push("Bathroom");
+    });
+    return floors;
+  }
   const g = floors[0];
   g.push("Living", "Kitchen", "Bathroom");
   if (F === 1) {
@@ -100,6 +113,34 @@ function autoOpenings(rooms, W, L, level = 1) {
   return ops.map(o => ({ ...o, x: Math.round(o.x * 100) / 100, y: Math.round(o.y * 100) / 100, w: Math.round(o.w * 100) / 100 }));
 }
 
+/** Indices of doors/windows that overlap another one on the same wall line. */
+function openingClashes(ops, gap = 0.05) {
+  const bad = new Set();
+  for (let i = 0; i < ops.length; i++) for (let j = i + 1; j < ops.length; j++) {
+    const a = ops[i], b = ops[j];
+    if (a.dir !== b.dir) continue;
+    const line = a.dir === "h" ? [a.y, b.y] : [a.x, b.x], pos = a.dir === "h" ? [a.x, b.x] : [a.y, b.y];
+    if (Math.abs(line[0] - line[1]) > 0.05) continue;
+    if (Math.abs(pos[0] - pos[1]) < (a.w + b.w) / 2 + gap) { bad.add(i); bad.add(j); }
+  }
+  return bad;
+}
+
+/** Height of floor i (per-floor setting, else the global floor height). */
+function floorHeight(p, i) {
+  const c = Array.isArray(p.floorCfg) && p.floorCfg[i];
+  return +(c && c.height) || +p.floorHeight || 3.5;
+}
+
+/** Default per-floor settings that reproduce the automatic room split. */
+function defaultFloorCfg(p) {
+  return roomProgram({ ...p, floorCfg: null }).map(rooms => ({
+    height: +p.floorHeight || 3.5,
+    bedrooms: rooms.filter(r => r === "Bedroom" || r === "Master bedroom").length,
+    bathrooms: rooms.filter(r => r === "Bathroom").length,
+  }));
+}
+
 /** Generated plan, or the user's edited layout (p.layouts[i]) when present. */
 function plan(p) {
   const gen = roomProgram(p).map((rooms, i) => ({ level: i + 1, ...layoutFloor(rooms, p.width, p.length) }));
@@ -111,6 +152,7 @@ function plan(p) {
     return { level: f.level, rooms, internalWalls: internalWalls(rooms, p.width, p.length), custom: true };
   });
   floors.forEach((f, i) => {
+    f.height = floorHeight(p, i);
     const own = p.openings && p.openings[i];
     f.openings = own && own.length ? own.map(o => ({ ...o })) : autoOpenings(f.rooms, p.width, p.length, f.level);
     f.customOpenings = !!(own && own.length);
@@ -132,9 +174,11 @@ function estimate(p, set, overrides = {}) {
   const openings = ops.reduce((s, o) => s + o.w * o.h, 0);
   const fLen = P + fl[0].internalWalls;
   const wallLen = fl.reduce((s, f) => s + P + f.internalWalls, 0);
+  const wallArea = fl.reduce((s, f) => s + (P + f.internalWalls) * f.height, 0);
+  const sumH = fl.reduce((s, f) => s + f.height, 0);
   const cols = Math.ceil(P / 3.5) + Math.ceil(fl[0].internalWalls / 3.5 / 2);
   const colSize = F > 1 ? 0.25 : 0.15;
-  const wall = Math.max(0, wallLen * H - openings);
+  const wall = Math.max(0, wallArea - openings);
   const ov = p.overhang ?? 0.6, pitch = (p.pitch ?? 30) * Math.PI / 180;
   const roofPlan = (W + 2 * ov) * (L + 2 * ov);
   const roofArea = p.roof === "flat" ? A1 : roofPlan / Math.cos(pitch);
@@ -148,7 +192,7 @@ function estimate(p, set, overrides = {}) {
     ...(F > 1 ? [["Foundation", "footplate", "Footplates", cols * 1.2 * 1.2 * 0.3, "m³"]] : []),
     ["Foundation", "backfill", "Backfill", fLen * 0.6 * 0.8 * 0.35, "m³"],
     ["Structure", "sloof", "Tie beams (sloof)", fLen * 0.15 * 0.2, "m³"],
-    ["Structure", "column", "Columns", cols * colSize * colSize * H * F, "m³"],
+    ["Structure", "column", "Columns", cols * colSize * colSize * sumH, "m³"],
     ["Structure", "ring_beam", "Ring beams", wallLen * 0.15 * 0.2, "m³"],
     ...(F > 1 ? [["Structure", "slab", "Floor slabs", A1 * (F - 1) * 0.12, "m³"],
                  ["Structure", "stairs", "Concrete stairs", (F - 1) * 1.5, "m³"]] : []),
@@ -333,4 +377,4 @@ function toXER(sch, proj, pct = {}, currency = "IDR") {
   ].join("");
 }
 
-if (typeof module !== "undefined") module.exports = { autoOpenings, roomExterior, ROOM_SIZES, internalWalls, plan, estimate, schedule, sCurve, plannedAt, actualPct, kpis, roomProgram, toMSPDI, toXER, links };
+if (typeof module !== "undefined") module.exports = { floorHeight, defaultFloorCfg, openingClashes, autoOpenings, roomExterior, ROOM_SIZES, internalWalls, plan, estimate, schedule, sCurve, plannedAt, actualPct, kpis, roomProgram, toMSPDI, toXER, links };

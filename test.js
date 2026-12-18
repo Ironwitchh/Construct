@@ -70,3 +70,27 @@ console.log("All tests passed ✅");
   assert.equal(E.estimate(custom, PRICE_SETS.ID).rows.find(r => r.key === "window").qty, est.rows.find(r => r.key === "window").qty + 1);
   console.log(`Openings OK: ${nDoors} doors, ${est.rows.find(r => r.key === "window").qty} windows`);
 }
+
+// Overlapping openings are detected
+{
+  const ops = [{ kind: "window", dir: "h", x: 2, y: 0, w: 1.5 }, { kind: "window", dir: "h", x: 2.5, y: 0, w: 1.2 },
+               { kind: "door", dir: "h", x: 6, y: 0, w: 1 }, { kind: "window", dir: "v", x: 0, y: 2, w: 1.5 }];
+  const c = E.openingClashes(ops);
+  assert(c.has(0) && c.has(1) && !c.has(2) && !c.has(3) && c.size === 2);
+  const p = { width: 8, length: 12, floors: 2, floorHeight: 3.5, bedrooms: 3, bathrooms: 2, roof: "gable", quality: "standard" };
+  E.plan(p).forEach(f => assert.equal(E.openingClashes(f.openings).size, 0, "auto layout has no clashes"));
+  console.log("Clash detection OK");
+}
+
+// Per-floor settings
+{
+  const p = { width: 8, length: 12, floors: 2, floorHeight: 3.5, bedrooms: 3, bathrooms: 2, roof: "gable", quality: "standard" };
+  const def = E.defaultFloorCfg(p);
+  assert.deepEqual(def.map(c => c.bedrooms + c.bathrooms), [2, 3]);
+  const tall = E.estimate({ ...p, floorCfg: [{ height: 4.5, bedrooms: 1, bathrooms: 1 }, { height: 3.2, bedrooms: 3, bathrooms: 2 }] }, PRICE_SETS.ID);
+  const fl = E.plan({ ...p, floorCfg: [{ height: 4.5, bedrooms: 1, bathrooms: 1 }, { height: 3.2, bedrooms: 3, bathrooms: 2 }] });
+  assert.equal(fl[0].height, 4.5); assert.equal(fl[1].height, 3.2);
+  assert.equal(fl[1].rooms.filter(r => /bedroom/i.test(r.name)).length, 3);
+  assert.equal(tall.rows.find(r => r.key === "bathroom_plumbing").qty, 3);
+  console.log("Per-floor settings OK");
+}
