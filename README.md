@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="assets/banner.svg" alt="Construct" width="100%">
+
 # 🏗️ Construct
 
 ### Plan, budget, schedule and monitor your house build — in one free app.
