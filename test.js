@@ -42,3 +42,16 @@ console.log("All tests passed ✅");
   for (const l of E.links(sch)) assert.equal(l.type === "FS" ? l.pred.end : l.pred.start + l.lagDays, l.task.start, l.task.name);
   console.log(`Exports OK: MSPDI ${xml.length} bytes, XER ${xer.length} bytes, ${E.links(sch).length} links`);
 }
+
+// Edited layouts flow into quantities
+{
+  const p = { width: 6, length: 10, floors: 1, floorHeight: 3.5, bedrooms: 2, bathrooms: 1, roof: "gable", quality: "standard" };
+  const base = E.estimate(p, PRICE_SETS.ID);
+  const gen = E.plan(p)[0];
+  assert(Math.abs(E.internalWalls(gen.rooms, 6, 10) - gen.internalWalls) < 1e-6, "internal wall formula matches generator");
+  const edited = { ...p, layouts: [[...gen.rooms, { name: "Bathroom 2", type: "Bathroom", x: 0, y: 0, w: 2, d: 2 }]] };
+  const e2 = E.estimate(edited, PRICE_SETS.ID);
+  assert(e2.total > base.total, "adding a bathroom raises cost");
+  assert.equal(e2.rows.find(r => r.key === "bathroom_plumbing").qty, 2);
+  console.log("Layout edits OK");
+}

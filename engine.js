@@ -48,8 +48,23 @@ function layoutFloor(rooms, W, L) {
   return { rooms: out, internalWalls: internal };
 }
 
+/** Internal wall length from any room set: shared edges counted once, exterior excluded. */
+function internalWalls(rooms, W, L) {
+  const per = rooms.reduce((s, r) => s + 2 * (r.w + r.d), 0);
+  return Math.max(0, (per - 2 * (W + L)) / 2);
+}
+
+/** Generated plan, or the user's edited layout (p.layouts[i]) when present. */
 function plan(p) {
-  return roomProgram(p).map((rooms, i) => ({ level: i + 1, ...layoutFloor(rooms, p.width, p.length) }));
+  const gen = roomProgram(p).map((rooms, i) => ({ level: i + 1, ...layoutFloor(rooms, p.width, p.length) }));
+  gen.forEach(r => r.rooms.forEach(x => x.type = x.name));
+  if (!p.layouts) return gen;
+  return gen.map((f, i) => {
+    const custom = p.layouts[i];
+    if (!custom || !custom.length) return f;
+    const rooms = custom.map(r => ({ ...r }));
+    return { level: f.level, rooms, internalWalls: internalWalls(rooms, p.width, p.length), custom: true };
+  });
 }
 
 /** Bill of quantities with prices → RAB. */
@@ -58,17 +73,19 @@ function estimate(p, set, overrides = {}) {
   const fl = plan(p);
   const A1 = W * L, A = A1 * F, P = 2 * (W + L);
   const roomsAll = fl.flatMap(f => f.rooms);
-  const doors = roomsAll.filter(r => r.name !== "Stairs").length + 1;
-  const windows = roomsAll.filter(r => !["Stairs", "Bathroom", "Laundry"].includes(r.name)).length + F;
-  const baths = roomsAll.filter(r => r.name === "Bathroom").length;
+  const ty = r => r.type || r.name;
+  const doors = roomsAll.filter(r => ty(r) !== "Stairs").length + 1;
+  const windows = roomsAll.filter(r => !["Stairs", "Bathroom", "Laundry"].includes(ty(r))).length + F;
+  const baths = roomsAll.filter(r => ty(r) === "Bathroom").length;
   const openings = doors * 0.9 * 2.1 + windows * 1.5;
   const fLen = P + fl[0].internalWalls;
   const wallLen = fl.reduce((s, f) => s + P + f.internalWalls, 0);
   const cols = Math.ceil(P / 3.5) + Math.ceil(fl[0].internalWalls / 3.5 / 2);
   const colSize = F > 1 ? 0.25 : 0.15;
   const wall = Math.max(0, wallLen * H - openings);
-  const roofPlan = (W + 1.2) * (L + 1.2);
-  const roofArea = p.roof === "flat" ? A1 : roofPlan / Math.cos(Math.PI / 6);
+  const ov = p.overhang ?? 0.6, pitch = (p.pitch ?? 30) * Math.PI / 180;
+  const roofPlan = (W + 2 * ov) * (L + 2 * ov);
+  const roofArea = p.roof === "flat" ? A1 : roofPlan / Math.cos(pitch);
   const q = (set.quality || {})[p.quality] ?? 1;
   const items = [
     ["Preparation", "site_clearing", "Site clearing", A1 + 20, "m²"],
@@ -264,4 +281,4 @@ function toXER(sch, proj, pct = {}, currency = "IDR") {
   ].join("");
 }
 
-if (typeof module !== "undefined") module.exports = { plan, estimate, schedule, sCurve, plannedAt, actualPct, kpis, roomProgram, toMSPDI, toXER, links };
+if (typeof module !== "undefined") module.exports = { ROOM_SIZES, internalWalls, plan, estimate, schedule, sCurve, plannedAt, actualPct, kpis, roomProgram, toMSPDI, toXER, links };

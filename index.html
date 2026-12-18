@@ -32,6 +32,8 @@
   svg text{font-family:system-ui,sans-serif}
   .plans{display:flex;gap:16px;flex-wrap:wrap}.plans>div{flex:1;min-width:280px}
   .tag{display:inline-block;padding:3px 10px;border-radius:99px;font-size:12px;font-weight:600}
+  .ed{display:flex;gap:8px;align-items:end;flex-wrap:wrap;margin-bottom:10px;padding:10px;background:#0f1218;border:1px solid var(--line);border-radius:10px}
+  .ed>div{min-width:90px}.ed input,.ed select{padding:6px}.ed .w{width:80px}
   .warn{background:#2a1a0e;border:1px solid #5a3410;color:#fdba74;padding:10px 12px;border-radius:10px;font-size:13px;margin-bottom:14px}
   @media print{header,nav,.noprint{display:none}section{display:block!important;break-after:page}body{background:#fff;color:#000}.card,.kpi{border-color:#ccc;background:#fff}}
 </style>
@@ -58,9 +60,23 @@
   </section>
 
   <section id="design">
-    <div class="warn">Concept sketch only — room sizes are a starting layout, not an architect's or engineer's drawing.</div>
-    <div class="card"><h3>Floor plans</h3><div class="plans" id="plans"></div></div>
-    <div class="card"><h3>Front elevation</h3><div id="elev"></div></div>
+    <div class="warn">Concept drawings for planning — have them checked by an architect/engineer before building. Every change here updates the budget, schedule and S-curve.</div>
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
+        <h3 style="margin:0">📐 Floor plan editor</h3>
+        <span class="noprint" id="floorTabs"></span></div>
+      <div class="ed noprint" id="edBar"></div>
+      <div id="planHost"><svg id="planSvg" style="width:100%;max-width:760px;touch-action:none;border-radius:10px"></svg></div>
+      <p class="hint noprint">Drag a room to move it · drag the yellow corners to resize · snaps to 10 cm. Click empty space to deselect.</p>
+    </div>
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
+        <h3 style="margin:0">🏠 Front elevation</h3>
+        <span class="noprint" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+          <label style="margin:0">Roof pitch <b id="pitchV"></b>° <input type="range" id="pitch" min="10" max="45" style="width:120px;vertical-align:middle"></label>
+          <label style="margin:0">Overhang <b id="ovV"></b> m <input type="range" id="overhang" min="0" max="1.5" step="0.1" style="width:110px;vertical-align:middle"></label>
+          <button onclick="dlSVG('elev','elevation')">⬇ SVG</button></span></div>
+      <div id="elev"></div></div>
   </section>
 
   <section id="rab">
@@ -95,11 +111,13 @@
 </main>
 <script src="prices.js"></script>
 <script src="engine.js"></script>
+<script src="blueprint.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const DEF = {name:'My House', country:'ID', width:6, length:10, floors:1, floorHeight:3.5, bedrooms:2, bathrooms:1,
-  roof:'gable', quality:'standard', start:new Date().toISOString().slice(0,10), overrides:{}, pct:{}, snaps:[]};
+  roof:'gable', quality:'standard', start:new Date().toISOString().slice(0,10), overrides:{}, pct:{}, snaps:[],
+  layouts:[], pitch:30, overhang:0.6};
 let S = {...DEF};
 try{ S = {...DEF, ...JSON.parse(localStorage.construct || '{}')}; }catch{}
 const save = () => { try{ localStorage.construct = JSON.stringify(S); }catch{} };
@@ -118,7 +136,11 @@ $('form').innerHTML = FIELDS.map(([k,l,t,o]) => `<div><label>${l}</label>${t ===
 document.querySelectorAll('[data-k]').forEach(el => {
   el.value = S[el.dataset.k];
   el.oninput = () => { const k = el.dataset.k; S[k] = el.type === 'number' || k === 'floors' ? +el.value : el.value;
-    if(k === 'country') S.overrides = {}; save(); render(); };
+    if(k === 'country') S.overrides = {};
+    if(['width','length','floors','bedrooms','bathrooms'].includes(k) && S.layouts.some(l => l && l.length)){
+      if(confirm('Regenerate the floor plans for the new size/rooms? (Cancel keeps your edited plans)')) S.layouts = [];
+    }
+    save(); render(); };
 });
 
 document.querySelectorAll('#nav button').forEach(b => b.onclick = () => {
@@ -135,6 +157,7 @@ const dstr = d => d.toLocaleDateString(set.locale, {day:'numeric', month:'short'
 function render(){
   set = PRICE_SETS[S.country] || PRICE_SETS.ID;
   const p = {...S, bedrooms:Math.max(1, S.bedrooms|0), bathrooms:Math.max(1, S.bathrooms|0), width:Math.max(3, +S.width||3), length:Math.max(4, +S.length||4)};
+  p.layouts = S.layouts; p.pitch = S.pitch; p.overhang = S.overhang; curPv = p;
   est = estimate(p, set, S.overrides); sch = schedule(est); curve = sCurve(sch);
   $('summary').innerHTML = [['Floor area', num(est.area,1)+' m²', `${p.width} × ${p.length} m × ${est.floors.length} floor(s)`],
     ['Estimated budget', money(est.total), money(est.perM2)+' / m²'], ['Duration', Math.ceil(sch.days/7)+' weeks', `${sch.days} days`],
@@ -143,40 +166,95 @@ function render(){
 }
 const kpi = ([l,v,s,c]) => `<div class="kpi"><div class="hint">${l}</div><div class="v" ${c?`style="color:${c}"`:''}>${v}</div><div class="s">${s||''}</div></div>`;
 
-// ---------- Plan & elevation ----------
-const COLORS = {Living:'#f9731633', Dining:'#eab30833', Kitchen:'#22c55e33', Bedroom:'#3b82f633', 'Master bedroom':'#6366f133',
-  Bathroom:'#06b6d433', 'Family room':'#a855f733', Stairs:'#64748b55', Laundry:'#14b8a633'};
+// ---------- Plan & elevation (blueprint editor) ----------
+let edFloor = 0, edSel = null, planInfo = null, editorBound = false;
 function renderDesign(p){
-  $('plans').innerHTML = est.floors.map(f => {
-    const sc = 300 / Math.max(p.width, p.length), W = p.width*sc, L = p.length*sc;
-    return `<div><div class="hint">Floor ${f.level} · front ↓</div><svg viewBox="-30 -10 ${W+50} ${L+45}" style="width:100%;max-width:420px">
-      ${f.rooms.map(r => `<rect x="${r.x*sc}" y="${r.y*sc}" width="${r.w*sc}" height="${r.d*sc}" fill="${COLORS[r.name]}" stroke="#cbd5e1" stroke-width="2"/>
-        <text x="${(r.x+r.w/2)*sc}" y="${(r.y+r.d/2)*sc}" fill="#e9edf4" font-size="${Math.min(12, r.w*sc/7)}" text-anchor="middle">${r.name}</text>
-        <text x="${(r.x+r.w/2)*sc}" y="${(r.y+r.d/2)*sc+13}" fill="#8b94a7" font-size="${Math.min(10, r.w*sc/8)}" text-anchor="middle">${num(r.w,1)}×${num(r.d,1)} m</text>`).join('')}
-      <rect x="0" y="0" width="${W}" height="${L}" fill="none" stroke="#e9edf4" stroke-width="4"/>
-      <text x="${W/2}" y="${L+22}" fill="#f97316" font-size="12" text-anchor="middle">${p.width} m</text>
-      <text x="-10" y="${L/2}" fill="#f97316" font-size="12" text-anchor="middle" transform="rotate(-90 -10 ${L/2})">${p.length} m</text></svg></div>`;
-  }).join('');
-  const sc = 380 / Math.max(p.width + 2, (p.floorHeight * est.floors.length + p.width / 2) * 1.2), W = p.width*sc, H = p.floorHeight*sc, F = est.floors.length;
-  const roofH = p.roof === 'flat' ? 0.5*sc : (p.width/2+0.6)*Math.tan(Math.PI/6)*sc, base = F*H + roofH + 10, ov = 0.6*sc;
-  let g = `<rect x="${ov}" y="${roofH+10}" width="${W}" height="${F*H}" fill="#1f2633" stroke="#cbd5e1" stroke-width="2"/>`;
-  for(let f = 0; f < F; f++){
-    const y = base - (f+1)*H, n = Math.max(1, Math.floor(p.width/2.2));
-    if(f) g += `<line x1="${ov}" x2="${ov+W}" y1="${y+H}" y2="${y+H}" stroke="#475569" stroke-width="2"/>`;
-    for(let i = 0; i < n; i++){
-      const cx = ov + W*(i+0.5)/n;
-      if(f === 0 && i === Math.floor(n/2)) g += `<rect x="${cx-0.45*sc}" y="${base-2.1*sc}" width="${0.9*sc}" height="${2.1*sc}" fill="#7c2d12" stroke="#f97316"/>`;
-      else g += `<rect x="${cx-0.6*sc}" y="${y+H*0.3}" width="${1.2*sc}" height="${1.2*sc}" fill="#0ea5e955" stroke="#7dd3fc"/>`;
-    }
+  edFloor = Math.min(edFloor, est.floors.length - 1);
+  $('floorTabs').innerHTML = est.floors.map((f,i) => `<button class="${i === edFloor ? 'p' : ''}" onclick="edFloor=${i};edSel=null;render()">Floor ${f.level}${f.custom ? ' ✎' : ''}</button>`).join(' ') +
+    ` <button onclick="resetFloor()">↺ Reset floor</button> <button onclick="dlSVG('planSvg','floor-'+(edFloor+1)+'-plan')">⬇ SVG</button>`;
+  drawPlan(p);
+  $('pitch').value = S.pitch; $('pitchV').textContent = S.pitch; $('overhang').value = S.overhang; $('ovV').textContent = S.overhang;
+  $('pitch').parentElement.style.display = p.roof === 'flat' ? 'none' : '';
+  $('elev').innerHTML = elevationSVG(est.floors, p, {project:S.name, uid:'el'});
+}
+function floorRooms(){
+  // Work on a copy of the current floor's rooms; becomes a custom layout on first edit.
+  if(!S.layouts[edFloor] || !S.layouts[edFloor].length) S.layouts[edFloor] = est.floors[edFloor].rooms.map(r => ({name:r.name, type:r.type || r.name, x:+r.x.toFixed(2), y:+r.y.toFixed(2), w:+r.w.toFixed(2), d:+r.d.toFixed(2)}));
+  return S.layouts[edFloor];
+}
+function drawPlan(p){
+  const floor = est.floors[edFloor], info = planSVG(floor, p, {sel:edSel, editable:true, uid:'pl', project:S.name});
+  const svg = $('planSvg'); svg.setAttribute('viewBox', `0 0 ${info.vw} ${info.vh}`); svg.innerHTML = info.inner; planInfo = info;
+  if(!editorBound){ bindEditor(); editorBound = true; }
+  const chk = layoutCheck(floor.rooms, p.width, p.length), r = edSel != null ? floor.rooms[edSel] : null;
+  $('edBar').innerHTML = `<button class="p" onclick="addRoom()">＋ Add room</button>` + (r ? `
+    <div><label>Name</label><input id="rn" value="${esc(r.name)}" style="width:150px"></div>
+    <div><label>Type (for costs)</label><select id="rt">${ROOM_TYPES.map(t => `<option ${t === (r.type || r.name) ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+    ${['x','y','w','d'].map(k => `<div><label>${{x:'X (m)',y:'Y from front (m)',w:'Width (m)',d:'Depth (m)'}[k]}</label><input class="w" type="number" step="0.1" min="0" data-f="${k}" value="${(+r[k]).toFixed(2)}"></div>`).join('')}
+    <button onclick="dupRoom()">⧉ Duplicate</button><button onclick="delRoom()" style="color:#ff8a8a">🗑 Delete</button>` : '<span class="hint">Select a room to edit it.</span>') +
+    `<span class="hint" style="margin-left:auto">${chk.overlap ? `⚠️ overlap ${chk.overlap} m² · ` : ''}${chk.empty > 0.5 ? `unassigned ${chk.empty} m² · ` : ''}${floor.rooms.length} rooms</span>`;
+  if(r){
+    $('rn').onchange = e => { floorRooms()[edSel].name = e.target.value; commit(); };
+    $('rt').onchange = e => { floorRooms()[edSel].type = e.target.value; commit(); };
+    document.querySelectorAll('#edBar [data-f]').forEach(el => el.onchange = () => {
+      const rr = floorRooms()[edSel], v = Math.max(0, +el.value), k = el.dataset.f;
+      rr[k] = k === 'w' ? Math.max(1, Math.min(v, p.width - rr.x)) : k === 'd' ? Math.max(1, Math.min(v, p.length - rr.y))
+        : k === 'x' ? Math.min(v, p.width - rr.w) : Math.min(v, p.length - rr.d);
+      rr[k] = +rr[k].toFixed(2); commit();
+    });
   }
-  const top = 10 + roofH;
-  g += p.roof === 'flat' ? `<rect x="${ov-4}" y="${top-0.5*sc}" width="${W+8}" height="${0.5*sc}" fill="#475569"/>`
-    : p.roof === 'hip' ? `<polygon points="0,${top} ${ov+W*0.25},10 ${ov+W*0.75},10 ${W+2*ov},${top}" fill="#9a3412" stroke="#f97316" stroke-width="2"/>`
-    : `<polygon points="0,${top} ${ov+W/2},10 ${W+2*ov},${top}" fill="#9a3412" stroke="#f97316" stroke-width="2"/>`;
-  g += `<line x1="-20" x2="${W+2*ov+20}" y1="${base}" y2="${base}" stroke="#8b94a7" stroke-width="2"/>
-    <text x="${ov+W/2}" y="${base+20}" fill="#f97316" font-size="12" text-anchor="middle">${p.width} m</text>
-    <text x="${W+2*ov+28}" y="${base-F*H/2}" fill="#f97316" font-size="12">${num(F*p.floorHeight,1)} m</text>`;
-  $('elev').innerHTML = `<svg viewBox="-30 0 ${W+2*ov+100} ${base+30}" style="width:100%;max-width:560px">${g}</svg>`;
+}
+function bindEditor(){
+  // One persistent <svg>; content is re-rendered while dragging so pointer capture survives.
+  const svg = $('planSvg'), M = () => planInfo;
+  const pt = e => { const q = svg.createSVGPoint(); q.x = e.clientX; q.y = e.clientY; const z = q.matrixTransform(svg.getScreenCTM().inverse());
+    return {x:(z.x - M().M)/M().PX, y:M().L - (z.y - M().M)/M().PX}; };
+  const snap = v => Math.round(v * 10) / 10, rr = v => Math.round(v * 100) / 100;
+  let drag = null;
+  svg.addEventListener('pointerdown', e => {
+    const h = e.target.closest('.handle'), rm = e.target.closest('.room');
+    if(!h && !rm){ if(edSel != null){ edSel = null; drawPlan(curP()); } return; }
+    const rooms = floorRooms(), i = h ? edSel : +rm.dataset.i;
+    if(i !== edSel){ edSel = i; }
+    drag = {i, h:h && h.dataset.h, s:pt(e), o:{...rooms[i]}};
+    svg.setPointerCapture(e.pointerId); e.preventDefault(); refresh();
+  });
+  svg.addEventListener('pointermove', e => {
+    if(!drag) return;
+    const p = curP(), q = pt(e), dx = q.x - drag.s.x, dy = q.y - drag.s.y, o = drag.o, r = floorRooms()[drag.i], W = p.width, L = p.length;
+    if(!drag.h){ r.x = rr(Math.min(Math.max(0, snap(o.x + dx)), W - o.w)); r.y = rr(Math.min(Math.max(0, snap(o.y + dy)), L - o.d)); }
+    else {
+      let x1 = o.x, y1 = o.y, x2 = o.x + o.w, y2 = o.y + o.d;
+      if(drag.h.includes('w')) x1 = Math.min(Math.max(0, snap(o.x + dx)), x2 - 1);
+      if(drag.h.includes('e')) x2 = Math.max(Math.min(W, snap(x2 + dx)), x1 + 1);
+      if(drag.h.includes('s')) y1 = Math.min(Math.max(0, snap(o.y + dy)), y2 - 1);
+      if(drag.h.includes('n')) y2 = Math.max(Math.min(L, snap(y2 + dy)), y1 + 1);
+      Object.assign(r, {x:rr(x1), y:rr(y1), w:rr(x2 - x1), d:rr(y2 - y1)});
+    }
+    refresh();
+  });
+  const end = () => { if(drag){ drag = null; commit(); } };
+  svg.addEventListener('pointerup', end); svg.addEventListener('pointercancel', end);
+}
+let curPv = null; const curP = () => curPv;
+function refresh(){ // fast redraw of the plan only, while dragging
+  est.floors[edFloor] = {...est.floors[edFloor], rooms:S.layouts[edFloor] || est.floors[edFloor].rooms};
+  drawPlan(curP());
+}
+function commit(){ save(); render(); }
+function addRoom(){
+  const p = curP(), rooms = floorRooms();
+  rooms.push({name:'New room', type:'Bedroom', x:0, y:0, w:Math.min(3, p.width), d:Math.min(3, p.length)}); edSel = rooms.length - 1; commit();
+}
+function dupRoom(){ const rooms = floorRooms(), r = rooms[edSel]; rooms.push({...r, name:r.name + ' 2'}); edSel = rooms.length - 1; commit(); }
+function delRoom(){ floorRooms().splice(edSel, 1); edSel = null; commit(); }
+function resetFloor(){ if(confirm('Reset this floor to the generated layout?')){ S.layouts[edFloor] = null; edSel = null; commit(); } }
+$('pitch').oninput = e => { S.pitch = +e.target.value; save(); render(); };
+$('overhang').oninput = e => { S.overhang = +e.target.value; save(); render(); };
+function dlSVG(id, name){
+  const el = $(id).tagName === 'svg' ? $(id) : $(id).querySelector('svg');
+  const c = el.cloneNode(true); c.setAttribute('xmlns', 'http://www.w3.org/2000/svg'); c.querySelectorAll('.handle').forEach(h => h.remove());
+  download(name + '.svg', c.outerHTML, 'image/svg+xml');
 }
 
 // ---------- RAB ----------
